@@ -122,7 +122,7 @@ svg text{font-family:inherit}
 /* ───────── Konfigurasi ───────── */
 const WORKER_URL = 'https://depo-tanjung-api.kisman-pidu.workers.dev';
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto'];
+const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto','d.rangkul'];
 const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul'];
 const PAGES = [
   ['ringkasan','Ringkasan','M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
@@ -432,7 +432,7 @@ function pPareto() {
   const all = (selPareto === 'Semua' ? P : P.filter(r => r.szname === selPareto)).slice().sort((a, b) => K(b, 'A.MTD') - K(a, 'A.MTD')).slice(0, 30);
   const tot = all.reduce((s, r) => s + K(r, 'A.MTD'), 0); let cum = 0;
   const rows = all.map((r, i) => { cum += K(r, 'A.MTD'); const lm = growth(K(r, 'A.MTD'), K(r, 'LM'));
-    return `<tr><td>${i + 1}</td><td><b>${esc(r['Nama Pelanggan'])}</b><br><span class="note">${esc(r.szname)} · ${esc(r.JKS || '-')}</span></td><td class="r"><b>${fmt(K(r, 'A.MTD') / 1e6, 1)}</b></td><td class="r">${fmt(K(r, 'LM') / 1e6, 1)}</td><td class="r">${dlt(lm)}</td><td class="r">${tot > 0 ? pct(cum / tot) : '–'}</td></tr>`; }).join('');
+    return `<tr><td>${i + 1}</td><td><b>${esc(r['Nama Pelanggan'])}</b><br><span class="note">${esc(r.szname)} · ${esc(r.JKS || '-')}${r['No Urut'] ? ' · urut ' + esc(r['No Urut']) : ''}</span></td><td class="r"><b>${fmt(K(r, 'A.MTD') / 1e6, 1)}</b></td><td class="r">${fmt(K(r, 'LM') / 1e6, 1)}</td><td class="r">${dlt(lm)}</td><td class="r">${tot > 0 ? pct(cum / tot) : '–'}</td></tr>`; }).join('');
   return `<div class="grid">` + panel('30 Outlet Pareto', 'd.30pareto · diurut penjualan MTD · kolom Kum. = kontribusi kumulatif dari 30 outlet yang tampil',
     `<div class="chips" role="group" aria-label="Filter salesman">${['Semua', ...names].map(n => `<button type="button" data-par="${esc(n)}" aria-pressed="${n === selPareto}">${esc(n)}</button>`).join('')}</div>` +
     (all.length ? `<div class="scroll"><table><tr><th>#</th><th>Outlet · salesman</th><th class="r">MTD (jt)</th><th class="r">Bln lalu (jt)</th><th class="r">vs LM</th><th class="r">Kum.</th></tr>${rows}</table></div>` : empty('Tidak ada outlet untuk filter ini.'))) + `</div>
@@ -455,7 +455,7 @@ function pTindakan() {
     h += panel('Outlet prioritas', 'Outlet pareto dengan penjualan MTD di bawah rencana (d.30pareto), diurut gap terbesar. “Belum order” = MTD 0',
       `<div class="chips" role="group" aria-label="Filter status">${['Semua', 'Belum order', 'Di bawah rencana'].map(f => `<button type="button" data-fil="${f}" aria-pressed="${f === selFilter}">${f}</button>`).join('')}</div>` +
       (shown.length ? `<div class="scroll"><table><tr><th>Outlet</th><th>Salesman</th><th class="r">Rencana (jt)</th><th class="r">MTD (jt)</th><th class="r">Gap (jt)</th><th>Status</th></tr>` +
-        shown.map(x => `<tr><td><b>${esc(x.r['Nama Pelanggan'])}</b></td><td>${esc(x.r.szname)}</td><td class="r">${fmt(x.t / 1e6, 1)}</td><td class="r">${fmt(x.a / 1e6, 1)}</td><td class="r dn">${fmt(x.gap / 1e6, 1)}</td><td>${x.a === 0 ? '<span class="pill r">Belum order</span>' : '<span class="pill y">Di bawah rencana</span>'}</td></tr>`).join('') + `</table></div>` + (pri.length > shown.length ? `<div class="note" style="margin-top:6px">Menampilkan ${shown.length} dari ${pri.length}. Gunakan filter untuk mempersempit.</div>` : '') : empty('Tidak ada outlet pada filter ini.')), 'span2');
+        shown.map(x => `<tr><td><b>${esc(x.r['Nama Pelanggan'])}</b></td><td>${esc(x.r.szname)}<br><span class="note">${esc(x.r.JKS || '-')}${x.r['No Urut'] ? ' · urut ' + esc(x.r['No Urut']) : ''}</span></td><td class="r">${fmt(x.t / 1e6, 1)}</td><td class="r">${fmt(x.a / 1e6, 1)}</td><td class="r dn">${fmt(x.gap / 1e6, 1)}</td><td>${x.a === 0 ? '<span class="pill r">Belum order</span>' : '<span class="pill y">Di bawah rencana</span>'}</td></tr>`).join('') + `</table></div>` + (pri.length > shown.length ? `<div class="note" style="margin-top:6px">Menampilkan ${shown.length} dari ${pri.length}. Gunakan filter untuk mempersempit.</div>` : '') : empty('Tidak ada outlet pada filter ini.')), 'span2');
   } else h += panel('Outlet prioritas', 'd.30pareto', empty(miss('d.30pareto')), 'span2');
   h += `</div><div style="margin-top:10px">${detail(sales)}</div>`;
   return h;
@@ -469,6 +469,7 @@ function detail(sales) {
   const pm = {}; (D['d.tpom'] || []).filter(r => r.szname === s.nama).forEach(r => { (pm[r.SKU] = pm[r.SKU] || { t: 0, a: 0 }); pm[r.SKU].t += num(r['T.POM']); pm[r.SKU].a += num(r['A.POM']); });
   const pmH = Object.entries(pm).filter(([, v]) => v.t > 0).map(([k, v]) => { const r = v.a / v.t; return `<div class="row n3"><div class="nm"><b>${esc(k)}</b><span>${fmt(v.a)} / ${fmt(v.t)} outlet</span></div>${bar(r)}<div class="num">${pill(r, pct(r))}</div></div>`; }).join('');
   const rg = (D['d.rangkul'] || []).find(r => r.szname === s.nama);
+  const rgDepo = (D['d.rangkul'] || []).find(r => r.szname === 'Total Depo');
   const pc = (D['d.pcacec'] || []).filter(r => r.szname === s.nama);
   const avg = k => pc.length ? pc.reduce((a, r) => a + num(r[k]), 0) / pc.length : null;
   const mine = prioritas(D['d.30pareto'] || []).filter(x => x.r.szname === s.nama).slice(0, 6);
@@ -478,7 +479,7 @@ function detail(sales) {
      <div class="cols" style="margin-bottom:8px">
       <div class="panel kpi ${rag(s.pace)}"><div class="lbl">Sales MTD · Tim ${esc(s.tim)}</div><div class="val">${jt(s.akt)}</div><div class="sm">Target ${jt(s.target)} · Ach ${pct(s.ach, 1)} · pace ${pct(s.pace)}</div></div>
       <div class="panel kpi ${need != null && rr != null ? rag(rr / Math.max(need, 1)) : ''}"><div class="lbl">Run-rate dibutuhkan</div><div class="val">${need != null ? jt(Math.max(need, 0)) : 'Selesai'}</div><div class="sm">${rr != null ? `per HK · aktual ${jt(rr)}/HK` : ''}</div></div></div>
-     ${rg ? `<div class="panel" style="margin-bottom:8px"><b style="font-size:13px">Rangkul</b><div class="sm note">CA retail ${fmt(rg['CA RETAIL'])} / target ${fmt(rg['T.CA RETAIL'])} · Sales ${jt(rg.Sales)} / ${jt(rg['T.Sales'])} ${pill(num(rg['Ach Sales']), pct(rg['Ach Sales']))}</div></div>` : ''}
+     ${(rg || rgDepo) ? `<div class="panel" style="margin-bottom:8px"><b style="font-size:13px">Rangkul (BarKul)</b><div class="sm note">${rg ? `${esc(s.nama)}: ${jt(rg.Sales)}${num(rg['T.Sales']) > 0 ? ` / ${jt(rg['T.Sales'])} ${pill(num(rg['Ach Sales']) / (D.tg || 1), pct(rg['Ach Sales']))}` : ' (target per salesman belum ada)'}` : ''}${rgDepo ? `<br>Depo: ${jt(rgDepo.Sales)} / ${jt(rgDepo['T.Sales'])} ${pill(num(rgDepo['Ach Sales']) / (D.tg || 1), pct(rgDepo['Ach Sales']))}` : ''}</div></div>` : ''}
      <div class="panel"><b style="font-size:13px">Proses harian (rata-rata mingguan)</b>${pc.length ? `<div class="cols" style="margin-top:6px"><div class="kpi sm">PC<div class="val" style="font-size:18px">${fmt(avg('Avg PC per Day'), 1)}</div></div><div class="kpi sm">AC<div class="val" style="font-size:18px">${fmt(avg('Avg AC per Day'), 1)}</div></div><div class="kpi sm">EC<div class="val" style="font-size:18px">${fmt(avg('Avg EC per Day'), 1)}</div></div><div class="kpi sm">Minggu<div class="val" style="font-size:18px">${pc.length}</div></div></div><div class="note" style="margin-top:4px">Target per salesman belum ada di d.pcacec.</div>` : empty(D['d.pcacec'] ? 'Tidak ada data proses untuk salesman ini di d.pcacec.' : miss('d.pcacec'))}</div>
     </div><div>
      <b style="font-size:13px">Capaian per LOB (salesman ini)</b>${lobH}
