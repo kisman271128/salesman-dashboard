@@ -122,6 +122,7 @@ svg text{font-family:inherit}
 /* ───────── Konfigurasi ───────── */
 const WORKER_URL = 'https://depo-tanjung-api.kisman-pidu.workers.dev';
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales'];
 const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul'];
 const PAGES = [
   ['ringkasan','Ringkasan','M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
@@ -175,7 +176,9 @@ async function fetchNs(ns) {
     return { rows: j.data !== undefined ? j.data : j, updatedAt: j.updatedAt || null, src: 'cloudflare' };
   } catch (err) {
     if (!IS_LOCAL) throw err;
-    const resp = await fetch(`data/${ns}.json`);
+    // Pratinjau lokal: hasil generator OLAP (olap_out) didahulukan bila ada, lalu salinan data/
+    let resp = OLAP_NS.includes(ns) ? await fetch(`olap_out/${ns}.json`) : null;
+    if (!resp || !resp.ok) resp = await fetch(`data/${ns}.json`);
     if (!resp.ok) throw new Error(`lokal ${ns} → ${resp.status}`);
     return { rows: parseAny(await resp.text()), updatedAt: null, src: 'lokal' };
   }
@@ -187,15 +190,33 @@ async function localStamp() {
   } catch (e) { return null; }
 }
 const D = { ok: false };
+const MON = { jan:0, feb:1, mar:2, apr:3, may:4, mei:4, jun:5, jul:6, aug:7, agu:7, sep:8, oct:9, okt:9, nov:10, dec:11, des:11 };
+function parsePeriod(v) {
+  const m = String(v || '').match(/([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{4})/);
+  return m && MON[m[1].toLowerCase()] != null ? { m: MON[m[1].toLowerCase()], y: +m[2] } : null;
+}
+const sameMonth = (a, b) => a && b && a.m === b.m && a.y === b.y;
+const parseStamp = v => { if (!v) return null; const d = new Date(String(v).replace(' ', 'T')); return isNaN(d) ? null : d; };
+const perLabel = () => D.per ? `${BULAN[D.per.m]} ${D.per.y}` : 'periode berjalan';
+/* Hari kerja estimasi kalender (Senin–Sabtu) bila d.HK belum diperbarui; libur nasional belum dihitung */
+function calHK() {
+  const last = new Date(D.per.y, D.per.m + 1, 0).getDate();
+  let total = 0, jalan = 0;
+  for (let d = 1; d <= last; d++) { if (new Date(D.per.y, D.per.m, d).getDay() === 0) continue; total++; if (d <= D.asOf.getDate()) jalan++; }
+  return { total, jalan, sisa: total - jalan, est: true };
+}
 async function loadAll() {
   const res = await Promise.allSettled(NS.map(fetchNs));
-  const must = [0, 1];
-  for (const i of must) if (res[i].status === 'rejected') throw res[i].reason;
-  NS.forEach((ns, i) => { D[ns] = res[i].status === 'fulfilled' ? (Array.isArray(res[i].value.rows) ? res[i].value.rows : [res[i].value.rows]) : null; });
-  const first = res[0].value;
-  D.src = first.src;
-  D.updatedAt = first.updatedAt || (first.src === 'lokal' ? await localStamp() : null);
+  for (const i of [0, 1]) if (res[i].status === 'rejected') throw res[i].reason;
+  D.meta = {};
+  NS.forEach((ns, i) => {
+    const ok = res[i].status === 'fulfilled';
+    D[ns] = ok ? (Array.isArray(res[i].value.rows) ? res[i].value.rows : [res[i].value.rows]) : null;
+    D.meta[ns] = ok ? res[i].value.updatedAt : null;
+  });
+  D.src = res[0].value.src;
   D.missing = NS.filter((ns, i) => res[i].status === 'rejected');
+  D.stale = [];
   derive();
   D.ok = true;
 }
@@ -203,25 +224,54 @@ async function loadAll() {
 function derive() {
   const dash = D['d.dashboard'];
   D.depo = (dash[0] && dash[0]['Nama Depo']) || 'Depo';
-  D.total = dash.find(r => r.LOB === 'TOTAL') || null;
-  D.lobs = dash.filter(r => r.LOB !== 'TOTAL');
+  /* Periode dan waktu data berasal dari field period/updated_at di data OLAP, bukan jam browser */
+  D.per = parsePeriod(dash[0] && dash[0].period);
+  D.updatedAt = (dash[0] && dash[0].updated_at) || D.meta['d.dashboard'] || null;
+  if (!D.updatedAt && D.src === 'lokal') D.updatedAt = null;
+  const upd = parseStamp(D.updatedAt);
+  if (!D.per && upd) D.per = { m: upd.getMonth(), y: upd.getFullYear() };
+  D.perKnown = !!(dash[0] && dash[0].period);
+  /* Cut-off MTD = H-1 dari waktu update (README_OLAP); bila jatuh di bulan lain, pakai akhir periode */
+  let asOf = upd ? new Date(upd.getFullYear(), upd.getMonth(), upd.getDate() - 1) : new Date(D.per.y, D.per.m, 1);
+  if (asOf.getMonth() !== D.per.m || asOf.getFullYear() !== D.per.y) asOf = new Date(D.per.y, D.per.m + 1, 0);
+  D.asOf = asOf;
+  const cal = calHK();
+  /* Validasi periode tiap dataset: yang belum Desember tidak boleh tampil sebagai Desember */
+  const dashUpd = upd ? upd.getTime() : null;
+  const fresh = ns => {
+    const rows = D[ns]; if (!rows || !rows.length) return false;
+    if (rows[0] && rows[0].period) return sameMonth(parsePeriod(rows[0].period), D.per);
+    if (ns === 'd.soharian') {
+      const t = rows.filter(r => r && r.Tgl && r.Tgl !== 0).map(r => { const [m, d, y] = String(r.Tgl).split('/').map(Number); return { m: m - 1, y }; });
+      return t.length > 0 && t.every(x => sameMonth(x, D.per));
+    }
+    if (ns === 'd.HK') return num(rows[0]['HK Berjalan']) <= cal.jalan + 1 && num(rows[0]['Total HK']) <= cal.total + 3;
+    const u = parseStamp(D.meta[ns]);       // dataset tanpa field periode: harus ikut diperbarui bersama OLAP (±36 jam)
+    return !!(u && dashUpd && u.getTime() >= dashUpd - 36 * 36e5);
+  };
+  NS.forEach(ns => { if (D[ns] && !fresh(ns)) { D.stale.push(ns); D[ns] = null; } });
   const hk = (D['d.HK'] || [])[0];
-  D.hk = hk ? { total: num(hk['Total HK']), jalan: num(hk['HK Berjalan']), sisa: num(hk['Sisa HK']) } : null;
-  D.tg = D.hk && D.hk.total > 0 ? Math.min(D.hk.jalan / D.hk.total, 1) : 1;
-  D.sales = (D['d.performance'] || []).map(s => ({
+  D.hk = hk ? { total: num(hk['Total HK']), jalan: num(hk['HK Berjalan']), sisa: num(hk['Sisa HK']), est: false } : cal;
+  D.tg = D.hk.total > 0 ? Math.min(D.hk.jalan / D.hk.total, 1) : 1;
+  D.last = D.asOf;
+  D.lobs = [];
+  D.total = dash.find(r => r.LOB === 'TOTAL') || null;
+  D.lobs = dash.filter(r => !['TOTAL', 'ALL GROUP', 'ALL Non GROUP'].includes(r.LOB));
+  D.sales = (D['d.performance'] || []).filter(s => !/coordinator/i.test(s['Tipe Salesman'] || '')).map(s => ({
     nama: s.szname, tim: teamOf(s['Tipe Salesman']), tipe: s['Tipe Salesman'], target: num(s.Target), akt: num(s.Actual),
     ach: num(s.Ach), pace: num(s.Ach) / (D.tg || 1)
   }));
   const so = (D['d.soharian'] || []).filter(r => r && r.Tgl && r.Tgl !== 0 && (num(r.SO) > 0 || num(r.DO) > 0));
   D.days = so.map(r => { const [m, d, y] = String(r.Tgl).split('/').map(Number); return { dt: new Date(y, m - 1, d), tgt: num(r.Target), so: num(r.SO), do: num(r.DO) }; })
     .filter(r => !isNaN(r.dt)).sort((a, b) => a.dt - b.dt);
-  D.last = D.days.length ? D.days[D.days.length - 1].dt : null;
 }
+/* Pesan kosong menurut penyebab: belum diperbarui ke periode berjalan vs tidak tersedia */
+const miss = ns => D.stale && D.stale.includes(ns) ? `${ns} masih periode sebelumnya (belum diperbarui ke ${perLabel()}), jadi tidak ditampilkan.` : `${ns} tidak tersedia.`;
 
 /* ───────── Header + status data ───────── */
 function stamp() {
-  const d = D.updatedAt ? new Date(D.updatedAt) : null;
-  if (!d || isNaN(d)) return `<span class="chip n">Waktu data tidak tersedia</span>`;
+  const d = parseStamp(D.updatedAt);
+  if (!d) return `<span class="chip n">Waktu data tidak tersedia</span>`;
   const ageH = (Date.now() - d.getTime()) / 36e5;
   const lbl = d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const old = ageH > 36;
@@ -229,12 +279,13 @@ function stamp() {
   return `<span class="chip ${old ? 'y' : 'g'}">${old ? 'Data basi' : 'Data segar'} · diperbarui ${lbl} (${age})</span>`;
 }
 function header() {
-  const per = D.last ? `${BULAN[D.last.getMonth()]} ${D.last.getFullYear()}` : 'Periode tidak diketahui';
-  const upto = D.last ? `${D.last.getDate()} ${BLN[D.last.getMonth()]} ${D.last.getFullYear()}` : '–';
-  const hk = D.hk ? ` · HK jalan ${D.hk.jalan} dari ${D.hk.total} (time gone ${pct(D.tg)})` : '';
+  const per = perLabel();
+  const upto = `${D.asOf.getDate()} ${BLN[D.asOf.getMonth()]} ${D.asOf.getFullYear()}`;
+  const hk = `HK jalan ${D.hk.jalan} dari ${D.hk.total} (time gone ${pct(D.tg)})${D.hk.est ? ', estimasi kalender Senin–Sabtu tanpa libur nasional' : ''}`;
   return `<div class="hdr"><h1>${esc(D.depo)} · ${per}</h1>
-  <div class="sub">Data s.d. ${upto}${hk}</div>
-  <div style="margin-top:6px">${stamp()}${D.src === 'lokal' ? '<span class="chip y">Sumber: file lokal (pratinjau)</span>' : ''}</div></div>
+  <div class="sub">Data s.d. ${upto} (H-1) · ${hk}</div>
+  <div style="margin-top:6px">${stamp()}${D.src === 'lokal' ? '<span class="chip y">Sumber: file lokal (pratinjau)</span>' : ''}${D.perKnown ? '' : '<span class="chip y">Periode diperkirakan dari waktu update</span>'}</div></div>
+  ${D.stale.length ? `<div class="banner" role="status">Belum diperbarui ke ${per}, tidak ditampilkan: ${D.stale.map(esc).join(', ')}. Bagian terkait kosong sampai data diperbarui.</div>` : ''}
   ${D.missing && D.missing.length ? `<div class="banner" role="status">Sebagian data belum tersedia: ${D.missing.map(esc).join(', ')}. Bagian terkait ditandai kosong.</div>` : ''}`;
 }
 
@@ -269,8 +320,8 @@ function pRingkasan() {
     const sr = num(pr['A.PC']) > 0 ? num(pr['A.EC']) / num(pr['A.PC']) : null, srT = num(pr['T.PC']) > 0 ? num(pr['T.EC']) / num(pr['T.PC']) : null;
     h += `<div class="panel kpi ${rag(num(pr.Ach_CA))}"><div class="lbl">Outlet aktif (CA)</div><div class="val">${fmt(pr['A.CA'])}</div><div class="sm">Ach ${pct(pr.Ach_CA)} · CR ${fmt(pr['A.CR'])} dari target ${fmt(pr['T.CR'])}</div></div>`;
     h += `<div class="panel kpi ${sr != null && srT ? rag(sr / srT) : ''}"><div class="lbl">Strike rate (EC ÷ PC)</div><div class="val">${sr != null ? pct(sr) : '–'}</div><div class="sm">EC ${fmt(pr['A.EC'], 1)} ÷ PC ${fmt(pr['A.PC'], 1)} per hari</div>${srT ? `<div class="sm">Target ${pct(srT)}</div>` : ''}</div>`;
-    h += `<div class="panel kpi ${rag(num(pr.Ach_AvgSKU))}"><div class="lbl">LPC (Avg SKU)</div><div class="val">${fmt(pr['A.AvgSKU'], 1)}</div><div class="sm">Target ${fmt(pr['T.AvgSKU'], 1)} · Ach ${pct(pr.Ach_AvgSKU)}</div></div>`;
-  } else h += `<div class="panel span2">${empty('d.depoproses tidak tersedia: KPI outlet, strike rate, dan LPC kosong.')}</div>`;
+    h += `<div class="panel kpi ${rag(num(pr.Ach_AvgSKU))}"><div class="lbl">LPC (Avg SKU)</div><div class="val">${fmt(pr['A.AvgSKU'], 1)}</div><div class="sm">Target ${fmt(pr['T.AvgSKU'], 1)} · Ach ${pct(pr.Ach_AvgSKU)}</div><div class="sm">Rata-rata berjalan sejak tanggal 1; di awal bulan cenderung rendah</div></div>`;
+  } else h += `<div class="panel span2">${empty(miss('d.depoproses') + ' KPI outlet, strike rate, dan LPC kosong.')}</div>`;
   h += `</div>`;
   /* Alert */
   const al = alerts();
@@ -292,19 +343,21 @@ function pRingkasan() {
   h += `<div class="h3">Proses &amp; collection</div>`;
   if (pr) {
     const items = [['CR (outlet rute)', 'CR', 0], ['CA (outlet aktif)', 'CA', 0], ['PC per hari', 'PC', 1], ['AC per hari', 'AC', 1], ['EC per hari', 'EC', 1], ['ET per hari', 'ET', 1], ['Avg SKU (LPC)', 'AvgSKU', 1], ['CA produktif (semua)', null], ['GP Food (outlet)', 'GPFood', 0], ['GP Others (outlet)', 'GPOthers', 0]];
-    h += `<div class="gm">` + items.map(([l, k, d]) => {
+    const carry = new Set(pr.carry_over_fields || []);
+    const hidden = items.filter(([, k]) => carry.has(k ? 'A.' + k : 'Ach_CAProdAll'));
+    h += `<div class="gm">` + items.filter(it => !hidden.includes(it)).map(([l, k, d]) => {
       if (!k) return `<div class="panel kpi ${rag(num(pr.Ach_CAProdAll))}"><div class="lbl">${l}</div><div class="val">${pct(pr.Ach_CAProdAll)}</div><div class="sm">Ach gabungan W/R/M</div></div>`;
       const ach = num(pr['Ach_' + k]);
       return `<div class="panel kpi ${rag(ach)}"><div class="lbl">Ach ${l}</div><div class="val">${pct(ach)}</div><div class="sm">${fmt(pr['A.' + k], d)} / target ${fmt(pr['T.' + k], d)}</div></div>`;
-    }).join('') + `</div>`;
-  } else h += `<div class="panel">${empty('d.depoproses tidak tersedia.')}</div>`;
+    }).join('') + `</div>` + (hidden.length ? `<div class="note" style="margin-top:6px">Belum tersedia untuk ${perLabel()} (nilai masih periode lalu, disembunyikan): ${hidden.map(h => h[0]).join(', ')}.</div>` : '');
+  } else h += `<div class="panel">${empty(miss('d.depoproses'))}</div>`;
   h += `<div class="panel" style="margin-top:10px"><h2>Cara baca warna</h2><div style="margin-top:6px">${legend}</div><div class="note" style="margin-top:6px">Ach = aktual ÷ target bulan. Warna dan pill pace = Ach ÷ time gone (${pct(D.tg)}). Gap = aktual − target. vs L3M/LM/LY = aktual MTD dibanding rata-rata 3 bulan, bulan lalu, tahun lalu (kosong bila pembanding 0). Ambang 100% / 90% usulan.</div></div>`;
   return h;
 }
 
 /* ───────── Halaman 2: Diagnosa ───────── */
 function weekly() {
-  if (!D.days.length) return empty('Data harian (d.soharian) tidak tersedia.');
+  if (!D.days.length) return empty(miss('d.soharian'));
   const W = []; let cur = null;
   D.days.forEach(d => {
     const mon = new Date(d.dt); mon.setDate(d.dt.getDate() - ((d.dt.getDay() + 6) % 7));
@@ -339,14 +392,14 @@ function pDiagnosa() {
   const sku = Object.entries(pom).filter(([, v]) => v.t > 0).map(([k, v]) => ({ k, ...v, r: v.a / v.t })).sort((a, b) => a.r - b.r);
   let h = `<div class="grid g3">` + panel('Klasemen salesman (pace terendah di atas)', 'Bar = pace (Ach ÷ time gone); ketuk baris untuk detail di Tindakan', low.length ? rows + `<div style="margin-top:8px">${legend}</div>` : empty('d.performance kosong.'));
   h += `<div class="grid">` + panel('Klasemen tim', 'Gabungan salesman per tim (kata terakhir jabatan)', tim || empty('Tidak ada data tim.')) + panel('Sales per principle', 'Pace terendah di atas · aktual vs target bulan (d.dashboard)', kat || empty('Tidak ada principle bertarget.')) + `</div></div>`;
-  h += `<div class="grid g2" style="margin-top:10px">` + panel('Distribusi SKU fokus (POM)', 'Outlet POM aktual vs target, total semua salesman (d.tpom)', D['d.tpom'] ? (sku.length ? sku.map(s => `<div class="row n3"><div class="nm"><b>${esc(s.k)}</b><span>${fmt(s.a)} / ${fmt(s.t)} outlet</span></div>${bar(s.r)}<div class="num">${pill(s.r, pct(s.r))}</div></div>`).join('') : empty('Tidak ada target POM.')) : empty('d.tpom tidak tersedia.'))
+  h += `<div class="grid g2" style="margin-top:10px">` + panel('Distribusi SKU fokus (POM)', 'Outlet POM aktual vs target, total semua salesman (d.tpom)', D['d.tpom'] ? (sku.length ? sku.map(s => `<div class="row n3"><div class="nm"><b>${esc(s.k)}</b><span>${fmt(s.a)} / ${fmt(s.t)} outlet</span></div>${bar(s.r)}<div class="num">${pill(s.r, pct(s.r))}</div></div>`).join('') : empty('Tidak ada target POM.')) : empty(miss('d.tpom')))
     + panel('Tren mingguan', 'Sales Order vs target dari d.soharian', weekly()) + `</div>`;
   return h;
 }
 
 /* ───────── Halaman 3: Tren ───────── */
 function dailyChart() {
-  const days = D.days; if (!days.length) return empty('Data harian (d.soharian) tidak tersedia.');
+  const days = D.days; if (!days.length) return empty(miss('d.soharian'));
   const wd = 640, ht = 230, pl = 40, pb = 28, pt = 12, max = Math.max(...days.map(d => Math.max(d.so, d.do, d.tgt))) * 1.08, n = days.length, st = (wd - pl - 8) / n;
   const y = v => pt + (ht - pt - pb) * (1 - v / max), x = i => pl + i * st + st / 2;
   let s = `<svg viewBox="0 0 ${wd} ${ht}" width="100%" role="img" aria-label="Sales Order dan Delivery Order harian terhadap target harian">`;
@@ -359,7 +412,7 @@ function dailyChart() {
 }
 function pTren() {
   const days = D.days;
-  if (!days.length) return panel('Trend harian', 'd.soharian', empty('Data harian tidak tersedia.'));
+  if (!days.length) return panel('Trend harian', 'd.soharian', empty(miss('d.soharian')));
   let tT = 0, tS = 0, tD = 0;
   const rows = days.map(d => { tT += d.tgt; tS += d.so; tD += d.do; const r = d.tgt > 0 ? d.so / d.tgt : 0;
     return `<tr><td><b>${d.dt.getDate()} ${BLN[d.dt.getMonth()]}</b></td><td class="r">${fmt(d.tgt / 1e6, 1)}</td><td class="r">${fmt(d.so / 1e6, 1)}</td><td class="r ${d.so - d.tgt >= 0 ? 'up' : 'dn'}">${d.so - d.tgt >= 0 ? '+' : ''}${fmt((d.so - d.tgt) / 1e6, 1)}</td><td class="r">${pill(r, pct(r))}</td><td class="r">${fmt(d.do / 1e6, 1)}</td></tr>`; }).join('');
@@ -374,7 +427,7 @@ function pTren() {
 const K = (r, k) => num(r[k] != null ? r[k] : r[' ' + k]);
 let selPareto = 'Semua';
 function pPareto() {
-  const P = D['d.30pareto']; if (!P) return panel('30 Outlet Pareto', 'd.30pareto', empty('Data pareto (d.30pareto) tidak tersedia.'));
+  const P = D['d.30pareto']; if (!P) return panel('30 Outlet Pareto', 'd.30pareto', empty(miss('d.30pareto')));
   const names = [...new Set(P.map(r => r.szname))].sort();
   const all = (selPareto === 'Semua' ? P : P.filter(r => r.szname === selPareto)).slice().sort((a, b) => K(b, 'A.MTD') - K(a, 'A.MTD')).slice(0, 30);
   const tot = all.reduce((s, r) => s + K(r, 'A.MTD'), 0); let cum = 0;
@@ -403,7 +456,7 @@ function pTindakan() {
       `<div class="chips" role="group" aria-label="Filter status">${['Semua', 'Belum order', 'Di bawah rencana'].map(f => `<button type="button" data-fil="${f}" aria-pressed="${f === selFilter}">${f}</button>`).join('')}</div>` +
       (shown.length ? `<div class="scroll"><table><tr><th>Outlet</th><th>Salesman</th><th class="r">Rencana (jt)</th><th class="r">MTD (jt)</th><th class="r">Gap (jt)</th><th>Status</th></tr>` +
         shown.map(x => `<tr><td><b>${esc(x.r['Nama Pelanggan'])}</b></td><td>${esc(x.r.szname)}</td><td class="r">${fmt(x.t / 1e6, 1)}</td><td class="r">${fmt(x.a / 1e6, 1)}</td><td class="r dn">${fmt(x.gap / 1e6, 1)}</td><td>${x.a === 0 ? '<span class="pill r">Belum order</span>' : '<span class="pill y">Di bawah rencana</span>'}</td></tr>`).join('') + `</table></div>` + (pri.length > shown.length ? `<div class="note" style="margin-top:6px">Menampilkan ${shown.length} dari ${pri.length}. Gunakan filter untuk mempersempit.</div>` : '') : empty('Tidak ada outlet pada filter ini.')), 'span2');
-  } else h += panel('Outlet prioritas', 'd.30pareto', empty('Data pareto tidak tersedia.'), 'span2');
+  } else h += panel('Outlet prioritas', 'd.30pareto', empty(miss('d.30pareto')), 'span2');
   h += `</div><div style="margin-top:10px">${detail(sales)}</div>`;
   return h;
 }
@@ -412,7 +465,7 @@ function detail(sales) {
   if (!s) return panel('Detail per salesman', 'd.performance', empty('Tidak ada salesman.'));
   const need = D.hk && D.hk.sisa > 0 ? (s.target - s.akt) / D.hk.sisa : null, rr = D.hk && D.hk.jalan > 0 ? s.akt / D.hk.jalan : null;
   const lob = (D['d.salesmanlob'] || []).filter(r => r.szname === s.nama && !['TOTAL', 'GPPJ & GEN', 'GBS & OTHERS'].includes(r.LOB) && num(r.Target) > 0);
-  const lobH = lob.length ? lob.sort((a, b) => num(a.Ach_TG || a.Ach) - num(b.Ach_TG || b.Ach)).map(r => { const p = num(r.Actual) / num(r.Target) / D.tg; return `<div class="row n3"><div class="nm"><b>${esc(r.LOB)}</b><span>${jt(r.Actual)} / ${jt(r.Target)}</span></div>${bar(p)}<div class="num">${pill(p, pct(p))}</div></div>`; }).join('') : empty(D['d.salesmanlob'] ? 'Tidak ada target LOB untuk salesman ini.' : 'd.salesmanlob tidak tersedia.');
+  const lobH = lob.length ? lob.sort((a, b) => num(a.Ach_TG || a.Ach) - num(b.Ach_TG || b.Ach)).map(r => { const p = num(r.Actual) / num(r.Target) / D.tg; return `<div class="row n3"><div class="nm"><b>${esc(r.LOB)}</b><span>${jt(r.Actual)} / ${jt(r.Target)}</span></div>${bar(p)}<div class="num">${pill(p, pct(p))}</div></div>`; }).join('') : empty(D['d.salesmanlob'] ? 'Tidak ada target LOB untuk salesman ini.' : miss('d.salesmanlob'));
   const pm = {}; (D['d.tpom'] || []).filter(r => r.szname === s.nama).forEach(r => { (pm[r.SKU] = pm[r.SKU] || { t: 0, a: 0 }); pm[r.SKU].t += num(r['T.POM']); pm[r.SKU].a += num(r['A.POM']); });
   const pmH = Object.entries(pm).filter(([, v]) => v.t > 0).map(([k, v]) => { const r = v.a / v.t; return `<div class="row n3"><div class="nm"><b>${esc(k)}</b><span>${fmt(v.a)} / ${fmt(v.t)} outlet</span></div>${bar(r)}<div class="num">${pill(r, pct(r))}</div></div>`; }).join('');
   const rg = (D['d.rangkul'] || []).find(r => r.szname === s.nama);
@@ -426,12 +479,12 @@ function detail(sales) {
       <div class="panel kpi ${rag(s.pace)}"><div class="lbl">Sales MTD · Tim ${esc(s.tim)}</div><div class="val">${jt(s.akt)}</div><div class="sm">Target ${jt(s.target)} · Ach ${pct(s.ach, 1)} · pace ${pct(s.pace)}</div></div>
       <div class="panel kpi ${need != null && rr != null ? rag(rr / Math.max(need, 1)) : ''}"><div class="lbl">Run-rate dibutuhkan</div><div class="val">${need != null ? jt(Math.max(need, 0)) : 'Selesai'}</div><div class="sm">${rr != null ? `per HK · aktual ${jt(rr)}/HK` : ''}</div></div></div>
      ${rg ? `<div class="panel" style="margin-bottom:8px"><b style="font-size:13px">Rangkul</b><div class="sm note">CA retail ${fmt(rg['CA RETAIL'])} / target ${fmt(rg['T.CA RETAIL'])} · Sales ${jt(rg.Sales)} / ${jt(rg['T.Sales'])} ${pill(num(rg['Ach Sales']), pct(rg['Ach Sales']))}</div></div>` : ''}
-     <div class="panel"><b style="font-size:13px">Proses harian (rata-rata mingguan)</b>${pc.length ? `<div class="cols" style="margin-top:6px"><div class="kpi sm">PC<div class="val" style="font-size:18px">${fmt(avg('Avg PC per Day'), 1)}</div></div><div class="kpi sm">AC<div class="val" style="font-size:18px">${fmt(avg('Avg AC per Day'), 1)}</div></div><div class="kpi sm">EC<div class="val" style="font-size:18px">${fmt(avg('Avg EC per Day'), 1)}</div></div><div class="kpi sm">Minggu<div class="val" style="font-size:18px">${pc.length}</div></div></div><div class="note" style="margin-top:4px">Target per salesman belum ada di d.pcacec.</div>` : empty('Tidak ada data proses untuk salesman ini di d.pcacec.')}</div>
+     <div class="panel"><b style="font-size:13px">Proses harian (rata-rata mingguan)</b>${pc.length ? `<div class="cols" style="margin-top:6px"><div class="kpi sm">PC<div class="val" style="font-size:18px">${fmt(avg('Avg PC per Day'), 1)}</div></div><div class="kpi sm">AC<div class="val" style="font-size:18px">${fmt(avg('Avg AC per Day'), 1)}</div></div><div class="kpi sm">EC<div class="val" style="font-size:18px">${fmt(avg('Avg EC per Day'), 1)}</div></div><div class="kpi sm">Minggu<div class="val" style="font-size:18px">${pc.length}</div></div></div><div class="note" style="margin-top:4px">Target per salesman belum ada di d.pcacec.</div>` : empty(D['d.pcacec'] ? 'Tidak ada data proses untuk salesman ini di d.pcacec.' : miss('d.pcacec'))}</div>
     </div><div>
      <b style="font-size:13px">Capaian per LOB (salesman ini)</b>${lobH}
-     <b style="font-size:13px;display:block;margin-top:12px">POM per SKU fokus</b>${pmH || empty('Tidak ada target POM.')}
+     <b style="font-size:13px;display:block;margin-top:12px">POM per SKU fokus</b>${pmH || empty(D['d.tpom'] ? 'Tidak ada target POM.' : miss('d.tpom'))}
      <b style="font-size:13px;display:block;margin-top:12px">Outlet prioritas salesman ini</b>
-     ${mine.length ? mine.map(x => `<div class="alert"><span class="dot ${x.a === 0 ? 'r' : 'y'}"></span><div><b>${esc(x.r['Nama Pelanggan'])}</b><div class="note">MTD ${jt(x.a)} dari rencana ${jt(x.t)} · gap ${jt(x.gap)}</div></div></div>`).join('') : empty('Tidak ada outlet di bawah rencana.')}
+     ${mine.length ? mine.map(x => `<div class="alert"><span class="dot ${x.a === 0 ? 'r' : 'y'}"></span><div><b>${esc(x.r['Nama Pelanggan'])}</b><div class="note">MTD ${jt(x.a)} dari rencana ${jt(x.t)} · gap ${jt(x.gap)}</div></div></div>`).join('') : empty(D['d.30pareto'] ? 'Tidak ada outlet di bawah rencana.' : miss('d.30pareto'))}
     </div></div>`);
 }
 
