@@ -122,8 +122,8 @@ svg text{font-family:inherit}
 /* ───────── Konfigurasi ───────── */
 const WORKER_URL = 'https://depo-tanjung-api.kisman-pidu.workers.dev';
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto','d.rangkul','d.eccatrend'];
-const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul','d.eccatrend'];
+const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto','d.rangkul','d.eccatrend','d.prosessalesman'];
+const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul','d.eccatrend','d.prosessalesman'];
 const PAGES = [
   ['ringkasan','Ringkasan','M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['diagnosa','Diagnosa','M4 20V10M10 20V4M16 20v-7M22 20H2'],
@@ -497,6 +497,9 @@ function detail(sales) {
   const rg = (D['d.rangkul'] || []).find(r => r.szname === s.nama);
   const rgDepo = (D['d.rangkul'] || []).find(r => r.szname === 'Total Depo');
   const pc = (D['d.pcacec'] || []).filter(r => r.szname === s.nama);
+  const ps = (D['d.prosessalesman'] || []).find(r => r.szname === s.nama);
+  const kp = (lbl, k, d = 1) => { const a = ps['A.' + k], t = ps['T.' + k], r = t > 0 && a != null ? num(a) / num(t) : null; return `<div class="kpi sm">${lbl}<div class="val" style="font-size:18px">${a != null ? fmt(a, d) : '–'}</div><div class="note">${t > 0 ? 'target ' + fmt(t, d) + (r != null ? ' · ' + pill(r, pct(r)) : '') : ''}</div></div>`; };
+  const procHtml = ps ? `<div class="cols" style="margin-top:6px">${kp('PC', 'PC')}${kp('AC', 'AC')}${kp('EC', 'EC')}${kp('ET', 'ET')}${kp('Avg SKU', 'AvgSKU')}<div class="kpi sm">Minggu<div class="val" style="font-size:18px">${pc.length}</div></div></div><div class="note" style="margin-top:4px">Aktual dan target per hari per salesman (target dari sheet Proses menurut tipe salesman). Avg SKU = rata-rata sejak tanggal 1, cenderung rendah di awal bulan.</div>` : null;
   const avg = k => pc.length ? pc.reduce((a, r) => a + num(r[k]), 0) / pc.length : null;
   const mine = prioritas(D['d.30pareto'] || []).filter(x => x.r.szname === s.nama).slice(0, 6);
   return panel('Detail per salesman', 'd.performance · d.salesmanlob · d.tpom · d.rangkul · d.pcacec · d.30pareto',
@@ -506,7 +509,7 @@ function detail(sales) {
       <div class="panel kpi ${rag(s.pace)}"><div class="lbl">Sales MTD · Tim ${esc(s.tim)}</div><div class="val">${jt(s.akt)}</div><div class="sm">Target ${jt(s.target)} · Ach ${pct(s.ach, 1)} · pace ${pct(s.pace)}</div></div>
       <div class="panel kpi ${need != null && rr != null ? rag(rr / Math.max(need, 1)) : ''}"><div class="lbl">Run-rate dibutuhkan</div><div class="val">${need != null ? jt(Math.max(need, 0)) : 'Selesai'}</div><div class="sm">${rr != null ? `per HK · aktual ${jt(rr)}/HK` : ''}</div></div></div>
      ${(rg || rgDepo) ? `<div class="panel" style="margin-bottom:8px"><b style="font-size:13px">Rangkul (BarKul)</b><div class="sm note">${rg ? `${esc(s.nama)}: ${jt(rg.Sales)}${num(rg['T.Sales']) > 0 ? ` / ${jt(rg['T.Sales'])} ${pill(num(rg['Ach Sales']) / (D.tg || 1), pct(rg['Ach Sales']))}` : ''}` : ''}${rgDepo ? `<br>Depo: ${jt(rgDepo.Sales)} / ${jt(rgDepo['T.Sales'])} ${pill(num(rgDepo['Ach Sales']) / (D.tg || 1), pct(rgDepo['Ach Sales']))}` : ''}</div></div>` : ''}
-     <div class="panel"><b style="font-size:13px">Proses harian (rata-rata mingguan)</b>${pc.length ? `<div class="cols" style="margin-top:6px"><div class="kpi sm">PC<div class="val" style="font-size:18px">${fmt(avg('Avg PC per Day'), 1)}</div></div><div class="kpi sm">AC<div class="val" style="font-size:18px">${fmt(avg('Avg AC per Day'), 1)}</div></div><div class="kpi sm">EC<div class="val" style="font-size:18px">${fmt(avg('Avg EC per Day'), 1)}</div></div><div class="kpi sm">Minggu<div class="val" style="font-size:18px">${pc.length}</div></div></div><div class="note" style="margin-top:4px">Target per salesman belum ada di d.pcacec.</div>` : empty(D['d.pcacec'] ? 'Tidak ada data proses untuk salesman ini di d.pcacec.' : miss('d.pcacec'))}</div>
+     <div class="panel"><b style="font-size:13px">Proses harian (rata-rata mingguan)</b>${pc.length ? `${procHtml || ('' + `<div class="cols" style="margin-top:6px"><div class="kpi sm">PC<div class="val" style="font-size:18px">${fmt(avg('Avg PC per Day'), 1)}</div></div><div class="kpi sm">AC<div class="val" style="font-size:18px">${fmt(avg('Avg AC per Day'), 1)}</div></div><div class="kpi sm">EC<div class="val" style="font-size:18px">${fmt(avg('Avg EC per Day'), 1)}</div></div><div class="kpi sm">Minggu<div class="val" style="font-size:18px">${pc.length}</div></div></div><div class="note" style="margin-top:4px">Target per salesman belum ada di d.pcacec.</div>`)}` : empty(D['d.pcacec'] ? 'Tidak ada data proses untuk salesman ini di d.pcacec.' : miss('d.pcacec'))}</div>
     </div><div>
      <b style="font-size:13px">Capaian per LOB (salesman ini)</b>${lobH}
      <b style="font-size:13px;display:block;margin-top:12px">POM per SKU fokus</b>${pmH || empty(D['d.tpom'] ? 'Tidak ada target POM.' : miss('d.tpom'))}
