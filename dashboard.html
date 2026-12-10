@@ -1767,7 +1767,7 @@
 
         <!-- ENHANCED BOTTOM NAVIGATION - Role-based Activity Access -->
         <div class="bottom-nav">
-            <div class="nav-item active" onclick="logout()">
+            <div class="nav-item active" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })">
                 <div class="nav-icon">🏠</div>
                 <div class="nav-label">Home</div>
             </div>
@@ -1845,7 +1845,7 @@
                 return {
                     depo_name: 'Depo Tanjung',
                     region_name: 'Region Kalimantan', 
-                    last_updated: new Date().toISOString(),
+                    last_updated: null, // waktu data diambil dari Worker (updatedAt), bukan jam browser
                     lob_cards: [],
                     total_data: null
                 };
@@ -1907,7 +1907,7 @@
             const processedData = {
                 depo_name: firstEntry['Nama Depo'] || 'Depo Tanjung', // Your field is "Nama Depo"
                 region_name: 'Region Kalimantan', // Not in your data, use default
-                last_updated: new Date().toISOString(), // Not in your data, use current time
+                last_updated: null, // waktu data diambil dari Worker (updatedAt), bukan jam browser
                 lob_cards: lobCards,
                 total_data: totalData
             };
@@ -1958,6 +1958,7 @@
             const json = await resp.json();
             // Data dari Worker ada di json.data
             // Jika gzip+base64 (file besar via direct KV) → decode dulu
+            if (json.updatedAt) { window.__updatedAt = window.__updatedAt || {}; window.__updatedAt[namespace] = json.updatedAt; }
             if (json.data !== undefined) return json.data;
             return json;
         }
@@ -2074,6 +2075,12 @@
                         dashboardRes.text(), performanceRes.text()
                     ]);
                     chartData = await chartRes.json();
+                    try {
+                        // Waktu data lokal dari last_update.json ("Last update: YYYY-MM-DD HH:MM:SS")
+                        const lu = await fetch('data/last_update.json').then(r => r.text());
+                        const m = lu.match(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})/);
+                        if (m) { window.__updatedAt = { 'd.dashboard': `${m[1]}T${m[2]}` }; }
+                    } catch (e) { /* biarkan: header menampilkan 'waktu data tidak tersedia' */ }
                     const processed = processDashboardJSONL(parseJSONL(dashboardText));
                     updateHeader(processed);
                     updateLOBCards(processed.lob_cards, processed.total_data);
@@ -2094,9 +2101,14 @@
             document.getElementById('depoName').textContent = data.depo_name || 'Depo Tanjung';
             document.getElementById('regionName').textContent = data.region_name || 'Region Kalimantan';
             
-            if (data.last_updated) {
-                const updateTime = new Date(data.last_updated).toLocaleString('id-ID');
-                document.getElementById('lastUpdated').textContent = `Updated: ${updateTime}`;
+            // Waktu DATA (bukan jam browser): meta updatedAt dari Worker/KV
+            const stamp = (window.__updatedAt && window.__updatedAt['d.dashboard']) || data.last_updated;
+            const el = document.getElementById('lastUpdated');
+            const d = stamp ? new Date(stamp) : null;
+            if (d && !isNaN(d)) {
+                el.textContent = `Data per: ${d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+            } else {
+                el.textContent = 'Waktu data tidak tersedia';
             }
         }
 
