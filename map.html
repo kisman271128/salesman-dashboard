@@ -122,8 +122,8 @@ svg text{font-family:inherit}
 /* ───────── Konfigurasi ───────── */
 const WORKER_URL = 'https://depo-tanjung-api.kisman-pidu.workers.dev';
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto','d.rangkul'];
-const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul'];
+const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto','d.rangkul','d.eccatrend'];
+const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul','d.eccatrend'];
 const PAGES = [
   ['ringkasan','Ringkasan','M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['diagnosa','Diagnosa','M4 20V10M10 20V4M16 20v-7M22 20H2'],
@@ -410,6 +410,32 @@ function dailyChart() {
   s += `<polyline points="${days.map((d, i) => x(i) + ',' + y(d.do)).join(' ')}" fill="none" stroke="#e5a50a" stroke-width="2"/>`;
   return s + `</svg><div class="legend"><span><i style="background:#0f4c81"></i>Sales Order</span><span><i style="background:#e5a50a"></i>Delivery Order</span><span><i style="background:#d64545"></i>Target harian</span></div><div class="note" style="margin-top:4px">Juta rupiah. Hari tanpa transaksi (mis. Minggu) tidak ditampilkan. Warna merah di sini = garis target, bukan status.</div>`;
 }
+/* Tren EC dan CA harian (d.eccatrend): EC = jumlah depo per hari vs target; CA = kumulatif MTD (garis) dan harian (batang) vs CR */
+function ecBlock() {
+  const R = D['d.eccatrend'];
+  if (!R || !R.length) return `<div class="note" style="margin-top:8px">Tren EC dan CA harian: ${esc(miss('d.eccatrend'))}</div>`;
+  const live = R.filter(r => r.EC != null), last = live[live.length - 1];
+  const wd = 640, ht = 220, pl = 40, pb = 28, pt = 12, n = R.length, st = (wd - pl - 8) / n;
+  const dayOf = r => String(r.Tgl).split('/')[1];
+  const axis = (max, lab) => { let a = '', step = niceStep(max); for (let v = 0; v <= max; v += step) a += `<line x1="${pl}" x2="${wd}" y1="${yy(v, max)}" y2="${yy(v, max)}" stroke="#e5e9ee"/><text x="${pl - 4}" y="${yy(v, max) + 4}" text-anchor="end" font-size="11" fill="#566577">${fmt(v)}</text>`; return a; };
+  const yy = (v, max) => pt + (ht - pt - pb) * (1 - v / max), xx = i => pl + i * st + st / 2;
+  const xl = R.map((r, i) => (i % Math.ceil(n / 12) === 0 || i === n - 1) ? `<text x="${xx(i)}" y="${ht - 8}" text-anchor="middle" font-size="11" fill="#566577">${dayOf(r)}</text>` : '').join('');
+  const maxE = Math.max(...R.map(r => Math.max(num(r['EC Avg']), num(r['T.EC Avg'])))) * 1.15;
+  let e = `<svg viewBox="0 0 ${wd} ${ht}" width="100%" role="img" aria-label="Effective Call harian rata-rata per salesman terhadap target">` + axis(maxE);
+  R.forEach((r, i) => { if (r.EC != null) e += `<rect x="${xx(i) - st * 0.33}" y="${yy(num(r['EC Avg']), maxE)}" width="${st * 0.66}" height="${yy(0, maxE) - yy(num(r['EC Avg']), maxE)}" fill="#0f4c81" rx="1.5"/>`; });
+  e += xl + `<polyline points="${R.map((r, i) => xx(i) + ',' + yy(num(r['T.EC Avg']), maxE)).join(' ')}" fill="none" stroke="#d64545" stroke-width="2" stroke-dasharray="5 4"/></svg><div class="legend"><span><i style="background:#0f4c81"></i>EC rata-rata per salesman</span><span><i style="background:#d64545"></i>Target EC per salesman</span></div>`;
+  const avgEc = live.length ? live.reduce((a, r) => a + num(r['EC Avg']), 0) / live.length : 0, tAvg = num(R[0]['T.EC Avg']);
+  const sumEc = live.reduce((a, r) => a + num(r.EC), 0);
+  e += `<div class="note" style="margin-top:6px">Rata-rata EC per salesman ${fmt(avgEc, 1)} / target ${fmt(tAvg, 1)} ${pill(tAvg > 0 ? avgEc / tAvg : 0, pct(tAvg > 0 ? avgEc / tAvg : 0))} · Jumlah EC seluruh salesman aktif MTD ${fmt(sumEc)} sampai tanggal ${last ? dayOf(last) : '-'} (target Σ salesman roster ${fmt(num(R[0]['T.EC']))} per hari; jumlah EC mencakup salesman di luar roster).</div>`;
+  const cr = num(R[0].CR), maxC = Math.max(cr, ...R.map(r => num(r['CA MTD']))) * 1.08;
+  let c = `<svg viewBox="0 0 ${wd} ${ht}" width="100%" role="img" aria-label="Customer Active harian dan kumulatif terhadap CR">` + axis(maxC);
+  R.forEach((r, i) => { if (r['CA Harian'] != null) c += `<rect x="${xx(i) - st * 0.33}" y="${yy(num(r['CA Harian']), maxC)}" width="${st * 0.66}" height="${yy(0, maxC) - yy(num(r['CA Harian']), maxC)}" fill="#9db7d3" rx="1.5"/>`; });
+  const cum = R.map((r, i) => r['CA MTD'] != null ? xx(i) + ',' + yy(num(r['CA MTD']), maxC) : null).filter(Boolean);
+  c += xl + `<line x1="${pl}" x2="${wd}" y1="${yy(cr, maxC)}" y2="${yy(cr, maxC)}" stroke="#d64545" stroke-width="2" stroke-dasharray="5 4"/><polyline points="${cum.join(' ')}" fill="none" stroke="#0f4c81" stroke-width="2.5"/></svg><div class="legend"><span><i style="background:#0f4c81"></i>CA kumulatif MTD</span><span><i style="background:#9db7d3"></i>CA harian</span><span><i style="background:#d64545"></i>CR (outlet rute)</span></div>`;
+  const caM = last ? num(last['CA MTD']) : 0;
+  c += `<div class="note" style="margin-top:6px">CA MTD ${fmt(caM)} dari CR ${fmt(cr)} ${pill(cr > 0 ? caM / cr : 0, pct(cr > 0 ? caM / cr : 0))} · CA = outlet unik yang bertransaksi sejak tanggal 1 (tidak ada target CA, pembanding CR).</div>`;
+  return `<div class="grid g2" style="margin-top:10px">` + panel('Effective Call harian', 'd.eccatrend · rata-rata EC per salesman aktif vs target', e) + panel('Customer Active (CA) vs CR', 'd.eccatrend · kumulatif MTD dan harian', c) + `</div>`;
+}
 function pTren() {
   const days = D.days;
   if (!days.length) return panel('Trend harian', 'd.soharian', empty(miss('d.soharian')));
@@ -420,7 +446,7 @@ function pTren() {
   const tot = `<tr class="tot"><td>Total</td><td class="r">${fmt(tT / 1e6, 1)}</td><td class="r">${fmt(tS / 1e6, 1)}</td><td class="r">${tS - tT >= 0 ? '+' : ''}${fmt((tS - tT) / 1e6, 1)}</td><td class="r">${pill(rt, pct(rt))}</td><td class="r">${fmt(tD / 1e6, 1)}</td></tr>`;
   return `<div class="grid g2">` + panel('Sales Order &amp; Delivery harian', 'd.soharian · garis putus = target harian', dailyChart())
     + panel('Tabel harian', 'Juta rupiah · Gap dan Ach dihitung dari Sales Order', `<div class="scroll"><table><tr><th>Tanggal</th><th class="r">Target</th><th class="r">SO</th><th class="r">Gap SO</th><th class="r">Ach SO</th><th class="r">DO</th></tr>${tot}${rows}</table></div>`) + `</div>
-  <div class="note" style="margin-top:8px">Tren CA/EC harian belum tersedia di data d.*; perlu query baru bila dibutuhkan.</div>`;
+  ${ecBlock()}`;
 }
 
 /* ───────── Halaman 4: Pareto ───────── */
