@@ -225,6 +225,10 @@ body{font-family:'Archivo',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .wk-dot{transform-box:fill-box;transform-origin:center;opacity:0}.wk.in .wk-dot{opacity:1;animation:wkpulse 1.9s ease-out 1.4s infinite}
 @keyframes wkpulse{0%{transform:scale(1);opacity:1}70%{transform:scale(2.4);opacity:0}100%{transform:scale(1);opacity:0}}
 @media (prefers-reduced-motion:reduce){.wk-bar{transform:none!important;animation:none!important}.wk-lbl{opacity:1!important;animation:none!important}.wk-tl{stroke-dashoffset:0!important;animation:none!important}.wk-dot{opacity:1;animation:none!important}}
+.tcr{padding:10px 0;border-top:1px solid var(--line);display:grid;gap:4px}.tcr:first-child{border-top:0}
+.tcr .tc1{display:flex;justify-content:space-between;align-items:center;gap:8px}.tcr .tc1 b{min-width:0;overflow-wrap:anywhere;line-height:1.25}
+.tcr .tc2{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;font-size:13px;color:var(--mut)}.tcr .tc2 .dn{font-weight:700}.tcr .tc2 .ctb{display:inline;margin-left:auto}
+.tcm{margin-top:8px;min-height:44px;width:100%;border:1px solid var(--line);border-radius:12px;background:#fff;color:#155133;font-weight:700;cursor:pointer}
 .state button{background:#FF9800;color:#2b1700}
 .kpi.y{border-left-color:#FF9800}
 .hdr,.panel,.state{border-radius:16px}
@@ -252,8 +256,8 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 /* ───────── Konfigurasi ───────── */
 const WORKER_URL = 'https://depo-tanjung-api.kisman-pidu.workers.dev';
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod'];
-const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod'];
+const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod','d.typecat'];
+const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod','d.typecat'];
 const PAGES = [
   ['ringkasan','Ringkasan','M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['diagnosa','Diagnosa','M4 20V10M10 20V4M16 20v-7M22 20H2'],
@@ -560,20 +564,23 @@ function initWeekly() {
   w.querySelectorAll('.wk-g').forEach(g => { const show = () => { tip.textContent = g.dataset.tip; w.querySelectorAll('.wk-g').forEach(x => x.classList.toggle('sel', x === g)); }; g.addEventListener('click', show); g.addEventListener('focus', show); g.addEventListener('mouseenter', show); });
 }
 function niceStep(max) { const raw = max / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
+let showAllCat = false;
 function pDiagnosa() {
   const low = [...D.sales].sort((a, b) => a.pace - b.pace);
   const rows = low.map((s, i) => `<button class="row" type="button" data-sel="${esc(s.nama)}" aria-label="Buka detail ${esc(s.nama)}"><span class="rk">${i + 1}</span><div class="nm"><b>${esc(s.nama)}</b><span>Tim ${esc(s.tim)} · ${jt(s.akt)} / ${jt(s.target)}</span></div><div>${bar(s.pace)}</div><div class="num">${pill(s.pace, pct(s.pace))}</div></button>`).join('');
   const tm = {}; D.sales.forEach(s => { (tm[s.tim] = tm[s.tim] || { a: 0, t: 0 }); tm[s.tim].a += s.akt; tm[s.tim].t += s.target; });
   const tim = Object.entries(tm).map(([k, v]) => ({ k, ...v, p: v.t > 0 ? v.a / v.t / D.tg : 0 })).sort((a, b) => a.p - b.p)
     .map(t => `<div class="row n3"><div class="nm"><b>Tim ${esc(t.k)}</b><span>${jt(t.a)} / ${jt(t.t)}</span></div>${bar(t.p)}<div class="num">${pill(t.p, pct(t.p))}</div></div>`).join('');
-  const typ = {}; (D['d.salesmanlob'] || []).filter(r => !['TOTAL', 'GPPJ & GEN', 'GBS & OTHERS'].includes(r.LOB)).forEach(r => { (typ[r.LOB] = typ[r.LOB] || { a: 0, t: 0 }); typ[r.LOB].a += num(r.Actual); typ[r.LOB].t += num(r.Target); });
-  const totA = D.total ? num(D.total.Actual) : Object.values(typ).reduce((a, v) => a + v.a, 0);
-  const catL = Object.entries(typ).filter(([, v]) => v.t > 0).map(([k, v]) => ({ k, ...v, p: v.a / v.t / D.tg, c: totA > 0 ? v.a / totA : 0 })).filter(x => x.p < 1).sort((a, b) => b.a - a.a);
-  const kat = catL.map(x => `<div class="row n3"><div class="nm"><b>${esc(x.k)}</b><span>${jt(x.a)} / ${jt(x.t)} · Gap ${jt(x.a - x.t)}</span><span class="ctb">Kontribusi ${pct(x.c, 1)} dari total depo</span></div>${bar(x.p)}<div class="num">${pill(x.p, 'Pace ' + pct(x.p))}</div></div>`).join('');
+  const tcAll = (D['d.typecat'] || []).filter(r => num(r.BP) > 0).map(r => ({ r, p: num(r.Actual) / num(r.BP) / D.tg, gap: num(r.Actual) - num(r.BP) }));
+  const totA = D.total ? num(D.total.Actual) : tcAll.reduce((a, x) => a + num(x.r.Actual), 0);
+  const catL = tcAll.filter(x => x.p < 1 && x.gap < 0).sort((a, b) => a.gap - b.gap);
+  const catShow = showAllCat ? catL : catL.slice(0, 5);
+  const kat = catShow.map(x => `<div class="tcr"><div class="tc1"><b>${esc(x.r.Category)}</b>${pill(x.p, 'Pace ' + pct(x.p))}</div><div class="tc2"><span>${jt(x.r.Actual)} / ${jt(x.r.BP)}</span><span class="dn">Gap ${jt(x.gap)}</span><span class="ctb">${totA > 0 ? 'Kontribusi ' + pct(num(x.r.Actual) / totA, 1) : ''}</span></div></div>`).join('')
+    + (catL.length > 5 ? `<button type="button" class="tcm" data-cat="1">${showAllCat ? 'Tampilkan 5 teratas' : 'Lihat semua (' + catL.length + ')'}</button>` : '');
   const pom = {}; (D['d.tpom'] || []).forEach(r => { const k = r.SKU || r.NickName; (pom[k] = pom[k] || { t: 0, a: 0 }); pom[k].t += num(r['T.POM']); pom[k].a += num(r['A.POM']); });
   const sku = Object.entries(pom).filter(([, v]) => v.t > 0).map(([k, v]) => ({ k, ...v, r: v.a / v.t })).sort((a, b) => a.r - b.r);
   let h = `<div class="grid" style="margin-bottom:10px">` + panel('Tren mingguan', 'Sales Order vs target mingguan (d.soharian) · ketuk batang untuk rincian', weekly()) + `</div><div class="grid g3">` + panel('Klasemen salesman (pace terendah di atas)', 'Bar = pace (Ach ÷ time gone); ketuk baris untuk detail di Tindakan', low.length ? rows + `<div style="margin-top:8px">${legend}</div>` : empty('d.performance kosong.'));
-  h += `<div class="grid">` + panel('Klasemen tim', 'Gabungan salesman per tim (kata terakhir jabatan)', tim || empty('Tidak ada data tim.')) + panel('Kategori terbesar yang belum pace', 'Principle-TYPE, urut kontribusi sales terbesar · pace &lt; 100% (d.salesmanlob)', kat || empty(D['d.salesmanlob'] ? 'Semua kategori sudah mencapai pace.' : miss('d.salesmanlob'))) + `</div></div>`;
+  h += `<div class="grid">` + panel('Klasemen tim', 'Gabungan salesman per tim (kata terakhir jabatan)', tim || empty('Tidak ada data tim.')) + panel('Principle-TYPE dengan gap terbesar', 'Gap terbesar vs target dan pace di bawah time gone · 5 teratas (d.typecat)', kat || empty(D['d.typecat'] ? 'Semua Principle-TYPE sudah mencapai pace.' : miss('d.typecat'))) + `</div></div>`;
   h += `<div class="grid" style="margin-top:10px">` + panel('Distribusi SKU fokus (POM)', 'Outlet POM aktual vs target, total semua salesman (d.tpom)', D['d.tpom'] ? (sku.length ? sku.map(s => `<div class="row n3"><div class="nm"><b>${esc(s.k)}</b><span>${fmt(s.a)} / ${fmt(s.t)} outlet</span></div>${bar(s.r)}<div class="num">${pill(s.r, pct(s.r))}</div></div>`).join('') : empty('Tidak ada target POM.')) : empty(miss('d.tpom')))
     + `</div>`;
   return h;
@@ -724,6 +731,7 @@ function render() {
   initWeekly();
   app.querySelectorAll('.chips').forEach(c => { const a = c.querySelector('[aria-pressed=true]'); if (a) c.scrollLeft = Math.max(0, a.offsetLeft - (c.clientWidth - a.offsetWidth) / 2); });
   app.querySelectorAll('[data-go]').forEach(a => a.onclick = e => { e.preventDefault(); const t = a.dataset.go && document.getElementById(a.dataset.go); if (t && curPage() === a.dataset.page) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); else location.hash = a.dataset.page; });
+  app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { showAllCat = !showAllCat; render(); });
   app.querySelectorAll('[data-par]').forEach(b => b.onclick = () => { selPareto = b.dataset.par; render(); });
   app.querySelectorAll('[data-fil]').forEach(b => b.onclick = () => { selFilter = b.dataset.fil; render(); });
   app.querySelectorAll('[data-sel2]').forEach(b => b.onclick = () => { selSales = b.dataset.sel2; render(); });
