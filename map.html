@@ -179,6 +179,14 @@ body{font-family:'Archivo',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .pbox .t{font-weight:500}
 .pgrid>.pbox:last-child:nth-child(odd){grid-column:1/-1}
 @media (min-width:1000px){.k6,.gm{grid-template-columns:repeat(5,1fr)}}
+.iss{display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--line)}.iss:first-of-type{border-top:0;padding-top:6px}
+.iss .ih{display:flex;gap:10px;align-items:center}.iss .ic{flex:none;width:32px;height:32px;border-radius:10px;display:grid;place-items:center}.iss .ic svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.iss .ic.r{background:var(--rbg);color:var(--rt)}.iss .ic.y{background:var(--ybg);color:var(--yt)}.iss .ih b{flex:1;font-size:15px;line-height:1.25}
+.cnt{font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px;white-space:nowrap}.cnt.r{background:var(--rbg);color:var(--rt)}.cnt.y{background:var(--ybg);color:var(--yt)}
+.chp{display:flex;flex-wrap:wrap;gap:6px}.cp{border-radius:999px;padding:5px 12px;font-size:13px;border:1px solid var(--line);background:#F8FAF9}.cp b{font-weight:800}.cp.r b{color:var(--rt)}.cp.y b{color:var(--yt)}
+.lk{display:inline-flex;align-items:center;min-height:44px;color:#155133;font-weight:700;font-size:14px;text-decoration:none}.lk:hover{text-decoration:underline}
+.k6>.panel:last-child:nth-child(even){grid-column:1/-1}
+@media (min-width:760px){.k6>.panel:last-child:nth-child(even){grid-column:auto}}
 .state button{background:#FF9800;color:#2b1700}
 .kpi.y{border-left-color:#FF9800}
 .hdr,.panel,.state{border-radius:16px}
@@ -391,17 +399,22 @@ function extraCards() {
 
 /* ───────── Halaman 1: Ringkasan ───────── */
 function alerts() {
-  const a = [];
-  [...D.sales].sort((x, y) => x.pace - y.pace).slice(0, 3).filter(s => s.pace < 0.9)
-    .forEach(s => a.push(['r', `<b>${esc(s.nama)}</b> pace ${pct(s.pace)} (Ach ${pct(s.ach)}), gap ${jt(s.akt - s.target)}.`, 'Klasemen salesman', 'diagnosa']));
-  D.lobs.filter(l => num(l.BP) > 0).map(l => ({ l, p: num(l.Actual) / num(l.BP) / D.tg })).filter(x => x.p < 0.9).sort((x, y) => x.p - y.p).slice(0, 3)
-    .forEach(({ l, p }) => a.push([p < 0.5 ? 'r' : 'y', `Principle <b>${esc(l.LOB)}</b> pace ${pct(p)}, gap ${jt(l.Gap)}.`, 'Performa principle', 'ringkasan']));
+  /* Satu isu per jenis: pace salesman, principle, produktivitas; merah dulu lalu kuning */
+  const out = [];
+  const lowS = [...D.sales].filter(s => s.pace < 0.9).sort((x, y) => x.pace - y.pace);
+  if (lowS.length) out.push({ lv: 'r', t: 'Pace salesman di bawah target', n: lowS.length + ' salesman', chips: lowS.map(s => ({ lv: s.pace < 0.7 ? 'r' : 'y', l: shortNm(s.nama), v: pct(s.pace), full: s.nama })), gap: lowS.reduce((a, s) => a + (s.akt - s.target), 0), link: 'Lihat Klasemen salesman', page: 'diagnosa', go: '' });
+  const lowP = D.lobs.filter(l => num(l.BP) > 0).map(l => ({ l, p: num(l.Actual) / num(l.BP) / D.tg })).filter(x => x.p < 0.9).sort((x, y) => x.p - y.p);
+  if (lowP.length) out.push({ lv: lowP.some(x => x.p < 0.5) ? 'r' : 'y', t: 'Principle di bawah target', n: lowP.length + ' principle', chips: lowP.map(x => ({ lv: x.p < 0.5 ? 'r' : 'y', l: x.l.LOB, v: pct(x.p), full: x.l.LOB })), gap: lowP.reduce((a, x) => a + num(x.l.Gap), 0), link: 'Lihat Performa principle', page: 'ringkasan', go: 'sec-principle' });
   const pr = (D['d.depoproses'] || [])[0];
-  if (pr) [['Ach_EC', 'EC/hari'], ['Ach_AC', 'AC/hari'], ['Ach_CA', 'CA (outlet aktif)'], ['Ach_AvgSKU', 'Avg SKU']].filter(([k]) => pr[k] != null && num(pr[k]) < 0.9)
-    .forEach(([k, n]) => a.push(['y', `Proses <b>${n}</b> baru ${pct(pr[k])} dari target.`, 'Proses &amp; collection', 'ringkasan']));
-  D.sales.filter(s => s.pace >= 1).sort((x, y) => y.pace - x.pace).slice(0, 2)
-    .forEach(s => a.push(['g', `<b>${esc(s.nama)}</b> di atas target (pace ${pct(s.pace)}).`, 'Klasemen salesman', 'diagnosa']));
-  return a.slice(0, 8);
+  const lowX = pr ? [['Ach_EC', 'EC/hari'], ['Ach_AC', 'AC/hari'], ['Ach_CA', 'CA'], ['Ach_AvgSKU', 'Avg SKU']].filter(([k]) => pr[k] != null && num(pr[k]) < 0.9) : [];
+  if (lowX.length) out.push({ lv: 'y', t: 'Produktivitas di bawah target', n: lowX.length + ' indikator', chips: lowX.map(([k, n]) => ({ lv: 'y', l: n, v: pct(pr[k]), full: n })), gap: null, link: 'Lihat Produktivitas', page: 'ringkasan', go: 'sec-produktivitas' });
+  return out.sort((a, b) => (a.lv === 'r' ? 0 : 1) - (b.lv === 'r' ? 0 : 1));
+}
+function alertsHtml(al) {
+  const IC = { r: '<path d="M18 6L6 18M6 6l12 12"/>', y: '<path d="M12 8v5M12 17h.01M10.3 3.9L2.4 18a2 2 0 001.7 3h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/>' };
+  return al.map(x => `<div class="iss"><div class="ih"><span class="ic ${x.lv}"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[x.lv]}</svg></span><b>${x.t}</b><span class="cnt ${x.lv}">${x.n}</span></div>
+    <div class="chp">${x.chips.slice(0, 8).map(c => `<span class="cp ${c.lv}" title="${esc(c.full)}">${esc(c.l)} <b>${c.v}</b></span>`).join('')}${x.chips.length > 8 ? `<span class="cp">+${x.chips.length - 8}</span>` : ''}</div>
+    ${x.gap != null ? `<div class="sm note">Total gap ${jt(x.gap)}</div>` : ''}<a class="lk" href="#${x.page}" data-page="${x.page}" data-go="${x.go}">${x.link} →</a></div>`).join('');
 }
 function pRingkasan() {
   const T = D.total, pr = (D['d.depoproses'] || [])[0];
@@ -418,19 +431,13 @@ function pRingkasan() {
     const gm = growth(T.Actual, T.LM), gy = growth(T.Actual, T.LY);
     h += `<div class="panel kpi ${gm == null ? '' : gm >= 0 ? 'g' : 'r'}"><div class="lbl">Growth</div><div class="val">${dlt(gm)}</div><div class="sm">vs bulan lalu</div><div class="sm">vs tahun lalu ${dlt(gy)}</div></div>`;
   } else h += `<div class="panel span2">${empty('Baris TOTAL tidak ada di d.dashboard.')}</div>`;
-  if (pr) {
-    const sr = num(pr['A.PC']) > 0 ? num(pr['A.EC']) / num(pr['A.PC']) : null, srT = num(pr['T.PC']) > 0 ? num(pr['T.EC']) / num(pr['T.PC']) : null;
-    h += `<div class="panel kpi ${rag(num(pr.Ach_CA))}"><div class="lbl">Outlet aktif (CA)</div><div class="val">${fmt(pr['A.CA'])}</div><div class="sm">Ach ${pct(pr.Ach_CA)} · CR ${fmt(pr['A.CR'])} dari target ${fmt(pr['T.CR'])}</div>${D.gsDepo ? `<div class="sm">Green Store <b>${fmt(D.gsDepo['Green Store'])}</b> dari ${fmt(D.gsDepo['Customer GS'])} outlet (${pct(D.gsDepo['GS %'], 1)})</div>` : ''}</div>`;
-    h += `<div class="panel kpi ${sr != null && srT ? rag(sr / srT) : ''}"><div class="lbl">Strike rate (EC ÷ PC)</div><div class="val">${sr != null ? pct(sr) : '–'}</div><div class="sm">EC ${fmt(pr['A.EC'], 1)} ÷ PC ${fmt(pr['A.PC'], 1)} per hari</div>${srT ? `<div class="sm">Target ${pct(srT)}</div>` : ''}</div>`;
-    h += `<div class="panel kpi ${rag(num(pr.Ach_AvgSKU))}"><div class="lbl">LPC (Avg SKU)</div><div class="val">${fmt(pr['A.AvgSKU'], 1)}</div><div class="sm">Target ${fmt(pr['T.AvgSKU'], 1)} · Ach ${pct(pr.Ach_AvgSKU)}</div><div class="sm">Rata-rata berjalan sejak tanggal 1; di awal bulan cenderung rendah</div></div>`;
-  } else h += `<div class="panel span2">${empty(miss('d.depoproses') + ' KPI outlet, strike rate, dan LPC kosong.')}</div>`;
+  h += extraCards();
   h += `</div>`;
   /* Alert */
   const al = alerts();
-  h += `<div class="grid" style="margin-top:10px">` + panel('Alert teratas', 'Aturan dihitung di browser dari data d.* (ambang usulan: pace &lt; 90%)',
-    al.length ? al.map(x => `<div class="alert"><span class="dot ${x[0]}"></span><div>${x[1]}<div class="sm note">→ <a href="#${x[3]}" style="color:inherit">${x[2]}</a></div></div></div>`).join('') : empty('Tidak ada alert: semua indikator di atas ambang.')) + `</div>`;
+  h += `<div class="grid" style="margin-top:10px">` + panel('Perlu perhatian', al.length ? al.length + ' isu, urut paling mendesak (ambang: pace &lt; 90%)' : 'Semua indikator di atas ambang', al.length ? alertsHtml(al) : empty('Tidak ada isu: semua indikator di atas ambang.')) + `</div>`;
   /* Principle */
-  h += `<div class="h3" style="margin-top:16px">Performa per principle · MTD</div><div class="pcg">`;
+  h += `<div class="h3" id="sec-principle" style="margin-top:16px">Performa per principle · MTD</div><div class="pcg">`;
   const cards = (T ? [{ n: 'TOTAL DEPO', r: T, total: true }] : []).concat(D.lobs.map(l => ({ n: l.LOB, r: l })));
   h += cards.map(c => {
     const r = c.r, bp = num(r.BP), ach = bp > 0 ? num(r.Actual) / bp : null, pace = ach == null ? null : ach / D.tg;
@@ -442,7 +449,7 @@ function pRingkasan() {
   }).join('');
   h += `</div>`;
   /* Proses */
-  h += `<div class="h3">Proses &amp; collection</div>`;
+  h += `<div class="h3" id="sec-produktivitas">Produktivitas</div>`;
   if (pr) {
     const items = [['CR (outlet rute)', 'CR', 0], ['CA (outlet aktif)', 'CA', 0], ['PC per hari', 'PC', 1], ['AC per hari', 'AC', 1], ['EC per hari', 'EC', 1], ['ET per hari', 'ET', 1], ['Avg SKU (LPC)', 'AvgSKU', 1]];
     const carry = new Set(pr.carry_over_fields || []);
@@ -450,7 +457,7 @@ function pRingkasan() {
     h += `<div class="gm">` + items.filter(it => !hidden.includes(it)).map(([l, k, d]) => {
       const ach = num(pr['Ach_' + k]);
       return `<div class="panel kpi ${rag(ach)}"><div class="lbl">Ach ${l}</div><div class="val">${pct(ach)}</div><div class="sm">${fmt(pr['A.' + k], d)} / target ${fmt(pr['T.' + k], d)}</div></div>`;
-    }).join('') + extraCards() + `</div>` + (hidden.length ? `<div class="note" style="margin-top:6px">Belum tersedia untuk ${perLabel()} (nilai masih periode lalu, disembunyikan): ${hidden.map(h => h[0]).join(', ')}.</div>` : '');
+    }).join('') + `</div>` + (hidden.length ? `<div class="note" style="margin-top:6px">Belum tersedia untuk ${perLabel()} (nilai masih periode lalu, disembunyikan): ${hidden.map(h => h[0]).join(', ')}.</div>` : '');
   } else h += `<div class="panel">${empty(miss('d.depoproses'))}</div>`;
   h += `<div class="panel" style="margin-top:10px"><h2>Cara baca warna</h2><div style="margin-top:6px">${legend}</div><div class="note" style="margin-top:6px">Ach = aktual ÷ target bulan. Warna dan pill pace = Ach ÷ time gone (${pct(D.tg)}). Gap = aktual − target. vs L3M/LM/LY = aktual MTD dibanding rata-rata 3 bulan, bulan lalu, tahun lalu (kosong bila pembanding 0). Ambang 100% / 90% usulan.</div></div>`;
   return h;
@@ -641,6 +648,7 @@ function render() {
   try { body = ROUTES[cur](); } catch (e) { console.error(e); body = `<div class="state"><h2>Halaman gagal ditampilkan</h2><p class="note">Format data tidak sesuai harapan: ${esc(e.message)}</p></div>`; }
   app.innerHTML = header() + body;
   app.querySelectorAll('.chips').forEach(c => { const a = c.querySelector('[aria-pressed=true]'); if (a) c.scrollLeft = Math.max(0, a.offsetLeft - (c.clientWidth - a.offsetWidth) / 2); });
+  app.querySelectorAll('[data-go]').forEach(a => a.onclick = e => { e.preventDefault(); const t = a.dataset.go && document.getElementById(a.dataset.go); if (t && curPage() === a.dataset.page) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); else location.hash = a.dataset.page; });
   app.querySelectorAll('[data-par]').forEach(b => b.onclick = () => { selPareto = b.dataset.par; render(); });
   app.querySelectorAll('[data-fil]').forEach(b => b.onclick = () => { selFilter = b.dataset.fil; render(); });
   app.querySelectorAll('[data-sel2]').forEach(b => b.onclick = () => { selSales = b.dataset.sel2; render(); });
