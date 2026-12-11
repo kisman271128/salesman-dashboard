@@ -240,6 +240,15 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
  .tabs button[aria-current=page]{background:#fff;color:#155133}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.stk{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.tren .ph{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.tren .ph .pill{margin-top:2px}
+.tren .mv2{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:8px 0}.tren .mn2{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}.tren .mn2.g{color:var(--gt)}.tren .mn2.y{color:var(--yt)}.tren .mn2.r{color:var(--rt)}.tren .mu{font-size:14px;color:var(--mut)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:6px}.seg button{border:0;background:#fff;padding:6px 14px;font-size:13px;font-weight:600;color:var(--mut);cursor:pointer;min-height:34px}.seg button.on{background:#EAF3EE;color:#155133}
+.tc{position:relative;padding-top:48px}@media (min-width:760px){.tren .tc{max-width:640px}}
+.tt{position:absolute;z-index:3;pointer-events:none;background:#fff;border:1px solid var(--line);box-shadow:0 4px 14px #0f233f26;border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:600;max-width:92%;width:max-content;opacity:0;transition:opacity .15s}.tt.on{opacity:1}
+.tt-g{cursor:pointer;outline:none}.tt-g.sel .tt-bar{filter:brightness(1.15) drop-shadow(0 2px 4px #15513355)}.tt-g.sel .tt-dot{stroke-width:3}
+.legend i.ln{background:none;border-top:2px dashed #d64545;height:0;width:14px;border-radius:0}
+.sumbox{margin-top:8px;background:#F4F6F9;border-radius:10px;padding:9px 12px;font-size:12.5px;line-height:1.45;color:var(--mut)}.sumbox b{color:var(--ink)}
 </style>
 </head>
 <body>
@@ -599,31 +608,78 @@ function dailyChart() {
   s += `<polyline points="${days.map((d, i) => x(i) + ',' + y(d.do)).join(' ')}" fill="none" stroke="#e5a50a" stroke-width="2"/>`;
   return s + `</svg><div class="legend"><span><i style="background:#0f4c81"></i>Sales Order</span><span><i style="background:#e5a50a"></i>Delivery Order</span><span><i style="background:#d64545"></i>Target harian</span></div><div class="note" style="margin-top:4px">Juta rupiah. Hari tanpa transaksi (mis. Minggu) tidak ditampilkan. Warna merah di sini = garis target, bukan status.</div>`;
 }
-/* Tren EC dan CA harian (d.eccatrend): EC = jumlah depo per hari vs target; CA = kumulatif MTD (garis) dan harian (batang) vs CR */
-function ecBlock() {
+/* Tren EC dan CA harian (d.eccatrend): kartu bergaya Ringkasan, urut di bawah SO & Delivery */
+const TW = 420, TH = 230, TPL = 36, TPB = 26, TPT = 14;
+const tAxis = (max, y) => { let a = '', st = niceStep(max); for (let v = 0; v <= max + 1e-9; v += st) a += `<line x1="${TPL}" x2="${TW}" y1="${y(v)}" y2="${y(v)}" stroke="#e5e9ee"/><text x="${TPL - 4}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="#566577">${fmt(v)}</text>`; return a; };
+const tHead = (h, sub, ach) => `<div class="ph"><div><h2>${h}</h2><span class="tag">${sub}</span></div>${ach}</div>`;
+const tcWrap = (id, svg, extra = '') => `<div class="tc" id="${id}"><div class="tt" role="status" aria-live="polite"></div>${svg}${extra}</div>`;
+const tDate = r => { const [m, d, y] = String(r.Tgl).split('/').map(Number); return new Date(y, m - 1, d); };
+const tLbl = r => `${tDate(r).getDate()} ${BLN[tDate(r).getMonth()]}`;
+function ecSvg(items, tgt, labEvery) {
+  const n = items.length, st = (TW - TPL - 6) / n, mx = (Math.max(tgt, ...items.map(i => i.v || 0)) || 1) * 1.18;
+  const y = v => TPT + (TH - TPT - TPB) * (1 - v / mx), x = i => TPL + i * st + st / 2, bw = Math.min(st * 0.66, 26);
+  const col = r => r >= 1 ? '#1E6B45' : r >= 0.9 ? '#E5A50A' : '#D64545';
+  let s = `<svg viewBox="0 0 ${TW} ${TH}" width="100%" role="img" aria-label="Effective Call rata-rata per salesman terhadap target">` + tAxis(mx, y);
+  items.forEach((it, i) => {
+    if (it.v == null) { s += `<rect x="${x(i) - bw / 2}" y="${y(tgt)}" width="${bw}" height="${y(0) - y(tgt)}" fill="#eef1f5" rx="2"/>`; }
+    else { s += `<g class="tt-g" tabindex="0" data-x="${x(i)}" data-y="${y(it.v)}" data-tip="${esc(it.tip)}"><rect class="tt-bar" x="${x(i) - bw / 2}" y="${y(it.v)}" width="${bw}" height="${Math.max(y(0) - y(it.v), 1)}" fill="${col(tgt > 0 ? it.v / tgt : 0)}" rx="2"/><rect x="${x(i) - st / 2}" y="${TPT}" width="${st}" height="${TH - TPT - TPB}" fill="transparent"/></g>`; }
+    if (i % labEvery === 0 || i === n - 1) s += `<text x="${x(i)}" y="${TH - 8}" text-anchor="middle" font-size="12" fill="#566577">${it.lbl}</text>`;
+  });
+  return s + `<line x1="${TPL}" x2="${TW}" y1="${y(tgt)}" y2="${y(tgt)}" stroke="#d64545" stroke-width="1.8" stroke-dasharray="5 4"/><text x="${TW - 2}" y="${y(tgt) - 5}" text-anchor="end" font-size="12" font-weight="700" fill="#a12a2a">Target EC: ${fmt(tgt, 1)}</text></svg>`;
+}
+function ecCard() {
   const R = D['d.eccatrend'];
-  if (!R || !R.length) return `<div class="note" style="margin-top:8px">Tren EC dan CA harian: ${esc(miss('d.eccatrend'))}</div>`;
-  const live = R.filter(r => r.EC != null), last = live[live.length - 1];
-  const wd = 640, ht = 220, pl = 40, pb = 28, pt = 12, n = R.length, st = (wd - pl - 8) / n;
-  const dayOf = r => String(r.Tgl).split('/')[1];
-  const axis = (max, lab) => { let a = '', step = niceStep(max); for (let v = 0; v <= max; v += step) a += `<line x1="${pl}" x2="${wd}" y1="${yy(v, max)}" y2="${yy(v, max)}" stroke="#e5e9ee"/><text x="${pl - 4}" y="${yy(v, max) + 4}" text-anchor="end" font-size="11" fill="#566577">${fmt(v)}</text>`; return a; };
-  const yy = (v, max) => pt + (ht - pt - pb) * (1 - v / max), xx = i => pl + i * st + st / 2;
-  const xl = R.map((r, i) => (i % Math.ceil(n / 12) === 0 || i === n - 1) ? `<text x="${xx(i)}" y="${ht - 8}" text-anchor="middle" font-size="11" fill="#566577">${dayOf(r)}</text>` : '').join('');
-  const maxE = Math.max(...R.map(r => Math.max(num(r['EC Avg']), num(r['T.EC Avg'])))) * 1.15;
-  let e = `<svg viewBox="0 0 ${wd} ${ht}" width="100%" role="img" aria-label="Effective Call harian rata-rata per salesman terhadap target">` + axis(maxE);
-  R.forEach((r, i) => { if (r.EC != null) e += `<rect x="${xx(i) - st * 0.33}" y="${yy(num(r['EC Avg']), maxE)}" width="${st * 0.66}" height="${yy(0, maxE) - yy(num(r['EC Avg']), maxE)}" fill="#0f4c81" rx="1.5"/>`; });
-  e += xl + `<polyline points="${R.map((r, i) => xx(i) + ',' + yy(num(r['T.EC Avg']), maxE)).join(' ')}" fill="none" stroke="#d64545" stroke-width="2" stroke-dasharray="5 4"/></svg><div class="legend"><span><i style="background:#0f4c81"></i>EC rata-rata per salesman</span><span><i style="background:#d64545"></i>Target EC per salesman</span></div>`;
-  const avgEc = live.length ? live.reduce((a, r) => a + num(r['EC Avg']), 0) / live.length : 0, tAvg = num(R[0]['T.EC Avg']);
+  if (!R || !R.length) return panel('Effective Call (EC) Harian', 'd.eccatrend', empty(miss('d.eccatrend')));
+  const live = R.filter(r => r['EC Avg'] != null), last = live[live.length - 1], tAvg = num(R[0]['T.EC Avg']);
+  const avgEc = live.length ? live.reduce((a, r) => a + num(r['EC Avg']), 0) / live.length : 0, ach = tAvg > 0 ? avgEc / tAvg : 0;
+  const tipD = r => { const v = num(r['EC Avg']); return `Tgl ${tLbl(r)} · ${fmt(v, 1)} EC/salesman · Target ${fmt(tAvg, 1)} · ${pct(tAvg > 0 ? v / tAvg : 0)}`; };
+  const daily = R.map(r => ({ lbl: tDate(r).getDate(), v: r['EC Avg'] != null ? num(r['EC Avg']) : null, tip: r['EC Avg'] != null ? tipD(r) : '' }));
+  const W = []; let cur = null;
+  R.forEach(r => { const d = tDate(r), mon = new Date(d); mon.setDate(d.getDate() - ((d.getDay() + 6) % 7)); const k = mon.getTime();
+    if (!cur || cur.k !== k) { cur = { k, a: d, b: d, vs: [] }; W.push(cur); } cur.b = d; if (r['EC Avg'] != null) cur.vs.push(num(r['EC Avg'])); });
+  const weekly = W.map(w => { const v = w.vs.length ? w.vs.reduce((a, b) => a + b, 0) / w.vs.length : null; return { lbl: `${w.a.getDate()}–${w.b.getDate()}`, v, tip: v == null ? '' : `Minggu ${w.a.getDate()}–${w.b.getDate()} ${BLN[w.b.getMonth()]} · ${fmt(v, 1)} EC/salesman (${w.vs.length} hari) · Target ${fmt(tAvg, 1)} · ${pct(tAvg > 0 ? v / tAvg : 0)}`}; });
   const sumEc = live.reduce((a, r) => a + num(r.EC), 0);
-  e += `<div class="note" style="margin-top:6px">Rata-rata EC per salesman ${fmt(avgEc, 1)} / target ${fmt(tAvg, 1)} ${pill(tAvg > 0 ? avgEc / tAvg : 0, pct(tAvg > 0 ? avgEc / tAvg : 0))} · Jumlah EC seluruh salesman aktif MTD ${fmt(sumEc)} sampai tanggal ${last ? dayOf(last) : '-'} (target Σ salesman roster ${fmt(num(R[0]['T.EC']))} per hari; jumlah EC mencakup salesman di luar roster).</div>`;
-  const cr = num(R[0].CR), maxC = Math.max(cr, ...R.map(r => num(r['CA MTD']))) * 1.08;
-  let c = `<svg viewBox="0 0 ${wd} ${ht}" width="100%" role="img" aria-label="Customer Active harian dan kumulatif terhadap CR">` + axis(maxC);
-  R.forEach((r, i) => { if (r['CA Harian'] != null) c += `<rect x="${xx(i) - st * 0.33}" y="${yy(num(r['CA Harian']), maxC)}" width="${st * 0.66}" height="${yy(0, maxC) - yy(num(r['CA Harian']), maxC)}" fill="#9db7d3" rx="1.5"/>`; });
-  const cum = R.map((r, i) => r['CA MTD'] != null ? xx(i) + ',' + yy(num(r['CA MTD']), maxC) : null).filter(Boolean);
-  c += xl + `<line x1="${pl}" x2="${wd}" y1="${yy(cr, maxC)}" y2="${yy(cr, maxC)}" stroke="#d64545" stroke-width="2" stroke-dasharray="5 4"/><polyline points="${cum.join(' ')}" fill="none" stroke="#0f4c81" stroke-width="2.5"/></svg><div class="legend"><span><i style="background:#0f4c81"></i>CA kumulatif MTD</span><span><i style="background:#9db7d3"></i>CA harian</span><span><i style="background:#d64545"></i>CR (outlet rute)</span></div>`;
-  const caM = last ? num(last['CA MTD']) : 0;
-  c += `<div class="note" style="margin-top:6px">CA MTD ${fmt(caM)} dari CR ${fmt(cr)} ${pill(cr > 0 ? caM / cr : 0, pct(cr > 0 ? caM / cr : 0))} · CA = outlet unik yang bertransaksi sejak tanggal 1 (tidak ada target CA, pembanding CR).</div>`;
-  return `<div class="grid g2" style="margin-top:10px">` + panel('Effective Call harian', 'd.eccatrend · rata-rata EC per salesman aktif vs target', e) + panel('Customer Active (CA) vs CR', 'd.eccatrend · kumulatif MTD dan harian', c) + `</div>`;
+  const lg = `<div class="legend"><span><i style="background:#1E6B45"></i>≥ target</span><span><i style="background:#E5A50A"></i>90–99%</span><span><i style="background:#D64545"></i>&lt; 90%</span><span><i class="ln"></i>Target EC (${fmt(tAvg, 1)})</span></div>`;
+  return `<section class="panel tren" id="ecCard">${tHead('Effective Call (EC) Harian', 'Rata-rata EC per salesman aktif vs target harian', pill(ach, pct(ach) + ' Ach'))}
+    <div class="mv2"><b class="mn2 ${rag(ach)}">${fmt(avgEc, 1)}</b><span class="mu">/ target ${fmt(tAvg, 1)} EC/salesman</span></div>
+    <div class="seg" role="tablist"><button type="button" class="on" data-m="d">Harian</button><button type="button" data-m="w">Mingguan</button></div>
+    <div data-v="d">${tcWrap('tcEcD', ecSvg(daily, tAvg, Math.ceil(daily.length / 8)))}</div><div data-v="w" hidden>${tcWrap('tcEcW', ecSvg(weekly, tAvg, 1))}</div>
+    ${lg}<div class="sumbox">Total EC MTD: <b>${fmt(sumEc)}</b> call (sampai tgl ${last ? tDate(last).getDate() : '-'}) · Target Σ roster ${fmt(num(R[0]['T.EC']))}/hari · Jumlah EC mencakup salesman di luar roster.</div></section>`;
+}
+function caCard() {
+  const R = D['d.eccatrend'];
+  if (!R || !R.length) return panel('Customer Active (CA) vs CR', 'd.eccatrend', empty(miss('d.eccatrend')));
+  const cr = num(R[0].CR), live = R.filter(r => r['CA MTD'] != null), last = live[live.length - 1], caM = last ? num(last['CA MTD']) : 0, ach = cr > 0 ? caM / cr : 0;
+  const n = R.length, st = (TW - TPL - 6) / n, mx = Math.max(cr, ...R.map(r => num(r['CA MTD']))) * 1.18 || 1;
+  const y = v => TPT + (TH - TPT - TPB) * (1 - v / mx), x = i => TPL + i * st + st / 2, bw = Math.min(st * 0.5, 18);
+  let s = `<svg viewBox="0 0 ${TW} ${TH}" width="100%" role="img" aria-label="Customer Active kumulatif dan harian terhadap CR">` + tAxis(mx, y);
+  const pts = []; R.forEach((r, i) => { if (r['CA MTD'] != null) pts.push([x(i), y(num(r['CA MTD']))]); });
+  R.forEach((r, i) => { if (r['CA Harian'] != null) s += `<rect x="${x(i) - bw / 2}" y="${y(num(r['CA Harian']))}" width="${bw}" height="${Math.max(y(0) - y(num(r['CA Harian'])), 1)}" fill="#9db7d3" opacity=".55" rx="1.5"/>`; });
+  if (pts.length) { s += `<path d="M${pts[0][0]},${y(0)} L${pts.map(p => p.join(',')).join(' L')} L${pts[pts.length - 1][0]},${y(0)} Z" fill="#0f4c81" opacity=".14"/><polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#0f4c81" stroke-width="2.5" stroke-linejoin="round"/>`; }
+  R.forEach((r, i) => { if (r['CA MTD'] != null) { const v = num(r['CA MTD']); s += `<g class="tt-g" tabindex="0" data-x="${x(i)}" data-y="${y(v)}" data-tip="${esc(`Tgl ${tLbl(r)} · ${fmt(v)} CA kumulatif MTD (${pct(cr > 0 ? v / cr : 0, 1)} dari CR) · harian ${fmt(num(r['CA Harian']))}`)}"><circle class="tt-dot" cx="${x(i)}" cy="${y(v)}" r="${i === R.indexOf(last) ? 5 : 3}" fill="#fff" stroke="#0f4c81" stroke-width="2"/><rect x="${x(i) - st / 2}" y="${TPT}" width="${st}" height="${TH - TPT - TPB}" fill="transparent"/></g>`; }
+    if (i % Math.ceil(n / 8) === 0 || i === n - 1) s += `<text x="${x(i)}" y="${TH - 8}" text-anchor="middle" font-size="12" fill="#566577">${tDate(r).getDate()}</text>`; });
+  s += `<line x1="${TPL}" x2="${TW}" y1="${y(cr)}" y2="${y(cr)}" stroke="#d64545" stroke-width="1.8" stroke-dasharray="5 4"/><text x="${TW - 2}" y="${y(cr) - 5}" text-anchor="end" font-size="12" font-weight="700" fill="#a12a2a">CR (Outlet Rute): ${fmt(cr)}</text></svg>`;
+  const lg = `<div class="legend"><span><i style="background:#0f4c81"></i>CA Kumulatif MTD</span><span><i style="background:#9db7d3"></i>CA Harian</span><span><i class="ln"></i>CR (Outlet Rute)</span></div>`;
+  return `<section class="panel tren" id="caCard">${tHead('Customer Active (CA) vs CR', 'Akumulasi CA MTD vs target outlet rute (CR)', pill(ach, pct(ach) + ' Ach'))}
+    <div class="mv2"><b class="mn2 ${rag(ach)}">${fmt(caM)}</b><span class="mu">/ ${fmt(cr)} Outlet</span></div>
+    ${tcWrap('tcCa', s)}${lg}<div class="sumbox"><b>${fmt(caM)}</b> outlet unik bertransaksi sejak tgl 1 (${pct(ach)} dari CR ${fmt(cr)}). Tidak ada target CA khusus, pembanding CR.</div></section>`;
+}
+function initTren() {
+  const hide = w => { const t = w.querySelector('.tt'); t.classList.remove('on'); };
+  document.querySelectorAll('.tc').forEach(w => {
+    const t = w.querySelector('.tt'), svg = w.querySelector('svg'), gs = w.querySelectorAll('.tt-g');
+    const show = g => { const vb = svg.viewBox.baseVal, cw = svg.clientWidth, sc = cw / vb.width; t.textContent = g.dataset.tip; t.classList.add('on');
+      const bw = t.offsetWidth, bh = t.offsetHeight; let l = +g.dataset.x * sc - bw / 2; l = Math.max(0, Math.min(l, cw - bw)); const tp = 0;
+      t.style.left = l + 'px'; t.style.top = tp + 'px'; gs.forEach(x => x.classList.toggle('sel', x === g)); };
+    gs.forEach(g => { g.addEventListener('click', () => show(g)); g.addEventListener('mouseenter', () => show(g)); g.addEventListener('focus', () => show(g)); });
+    w._show = () => { if (gs.length) show(gs[gs.length - 1]); };
+    if (w.offsetParent) w._show();
+  });
+  const ec = document.getElementById('ecCard');
+  if (ec) ec.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+    ec.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b));
+    ec.querySelectorAll('[data-v]').forEach(v => { v.hidden = v.dataset.v !== b.dataset.m; const w = v.querySelector('.tc'); if (!v.hidden && w) w._show(); });
+  }));
 }
 function pTren() {
   const days = D.days;
@@ -633,9 +689,9 @@ function pTren() {
     return `<tr><td><b>${d.dt.getDate()} ${BLN[d.dt.getMonth()]}</b></td><td class="r">${fmt(d.tgt / 1e6, 1)}</td><td class="r">${fmt(d.so / 1e6, 1)}</td><td class="r ${d.so - d.tgt >= 0 ? 'up' : 'dn'}">${d.so - d.tgt >= 0 ? '+' : ''}${fmt((d.so - d.tgt) / 1e6, 1)}</td><td class="r">${pill(r, pct(r))}</td><td class="r">${fmt(d.do / 1e6, 1)}</td></tr>`; }).join('');
   const rt = tT > 0 ? tS / tT : 0;
   const tot = `<tr class="tot"><td>Total</td><td class="r">${fmt(tT / 1e6, 1)}</td><td class="r">${fmt(tS / 1e6, 1)}</td><td class="r">${tS - tT >= 0 ? '+' : ''}${fmt((tS - tT) / 1e6, 1)}</td><td class="r">${pill(rt, pct(rt))}</td><td class="r">${fmt(tD / 1e6, 1)}</td></tr>`;
-  return `<div class="grid g2">` + panel('Sales Order &amp; Delivery harian', 'd.soharian · garis putus = target harian', dailyChart())
-    + panel('Tabel harian', 'Juta rupiah · Gap dan Ach dihitung dari Sales Order', `<div class="scroll"><table><tr><th>Tanggal</th><th class="r">Target</th><th class="r">SO</th><th class="r">Gap SO</th><th class="r">Ach SO</th><th class="r">DO</th></tr>${tot}${rows}</table></div>`) + `</div>
-  ${ecBlock()}`;
+  return `<div class="stk">` + panel('Sales Order &amp; Delivery harian', 'd.soharian · garis putus = target harian', dailyChart())
+    + ecCard() + caCard()
+    + panel('Tabel harian', 'Juta rupiah · Gap dan Ach dihitung dari Sales Order', `<div class="scroll"><table><tr><th>Tanggal</th><th class="r">Target</th><th class="r">SO</th><th class="r">Gap SO</th><th class="r">Ach SO</th><th class="r">DO</th></tr>${tot}${rows}</table></div>`) + `</div>`;
 }
 
 /* ───────── Halaman 4: Pareto ───────── */
@@ -729,6 +785,7 @@ function render() {
   try { body = ROUTES[cur](); } catch (e) { console.error(e); body = `<div class="state"><h2>Halaman gagal ditampilkan</h2><p class="note">Format data tidak sesuai harapan: ${esc(e.message)}</p></div>`; }
   app.innerHTML = header() + body;
   initWeekly();
+  initTren();
   app.querySelectorAll('.chips').forEach(c => { const a = c.querySelector('[aria-pressed=true]'); if (a) c.scrollLeft = Math.max(0, a.offsetLeft - (c.clientWidth - a.offsetWidth) / 2); });
   app.querySelectorAll('[data-go]').forEach(a => a.onclick = e => { e.preventDefault(); const t = a.dataset.go && document.getElementById(a.dataset.go); if (t && curPage() === a.dataset.page) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); else location.hash = a.dataset.page; });
   app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { showAllCat = !showAllCat; render(); });
