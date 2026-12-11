@@ -165,6 +165,11 @@ body{font-family:'Archivo',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .hero .lbl,.hero .sm{color:#CDE8D8}.hero .verdict b{color:#FFC866}.hero .bar .tick{background:#FF9800}
 .bar .pf{background:#155133}.hero .bar .pf{background:#fff}
 .chips button[aria-pressed=true]{background:#155133;border-color:#155133;color:#fff}
+.chips{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -12px 8px;padding:2px 12px 4px;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 12px,#000 calc(100% - 28px),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 12px,#000 calc(100% - 28px),transparent 100%)}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;scroll-snap-align:center;min-height:44px;padding:0 16px;font-weight:600;white-space:nowrap;transition:background .2s,color .2s,border-color .2s}
+.chips button:hover{border-color:#1E6B45}
+.chips button[aria-pressed=true]{box-shadow:0 2px 8px #15513340}
 .state button{background:#FF9800;color:#2b1700}
 .kpi.y{border-left-color:#FF9800}
 .hdr,.panel,.state{border-radius:16px}
@@ -226,6 +231,7 @@ const growth = (cur, ref) => num(ref) > 0 ? num(cur) / num(ref) - 1 : null;
 const panel = (h, tag, body, cls = '') => `<section class="panel ${cls}"><h2>${h}</h2><span class="tag">${tag}</span>${body}</section>`;
 const empty = t => `<div class="empty">${esc(t)}</div>`;
 const legend = `<div class="legend"><span><i style="background:var(--g)"></i>≥ 100% (sesuai/lebih)</span><span><i style="background:var(--y)"></i>90–99%</span><span><i style="background:var(--r)"></i>&lt; 90%</span></div>`;
+const shortNm = n => { const w = String(n || '').trim().split(/\s+/); return w.length <= 2 ? w.join(' ') : w.slice(0, 2).join(' '); };
 const teamOf = t => { const w = String(t || '').trim().split(/\s+/); return w[w.length - 1] || '-'; };
 const BULAN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
 const BLN = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
@@ -534,7 +540,7 @@ function pPareto() {
   const rows = all.map((r, i) => { cum += K(r, 'A.MTD'); const lm = growth(K(r, 'A.MTD'), K(r, 'LM'));
     return `<tr><td>${i + 1}</td><td><b>${esc(r['Nama Pelanggan'])}</b><br><span class="note">${selPareto === 'Semua' ? esc(r.szname) + ' · ' : ''}${esc(r.JKS || '-')}</span></td><td class="r"><b>${fmt(K(r, 'A.MTD') / 1e6, 1)}</b></td><td class="r">${fmt(K(r, 'LM') / 1e6, 1)}</td><td class="r">${dlt(lm)}</td><td class="r">${tot > 0 ? pct(cum / tot) : '–'}</td></tr>`; }).join('');
   return `<div class="grid">` + panel('30 Outlet Pareto', 'd.30pareto · diurut penjualan MTD · kolom Kum. = kontribusi kumulatif dari 30 outlet yang tampil',
-    `<div class="chips" role="group" aria-label="Filter salesman">${['Semua', ...names].map(n => `<button type="button" data-par="${esc(n)}" aria-pressed="${n === selPareto}">${esc(n)}</button>`).join('')}</div>` +
+    `<div class="chips" role="group" aria-label="Filter salesman">${['Semua', ...names].map(n => `<button type="button" data-par="${esc(n)}" aria-pressed="${n === selPareto}" title="${esc(n)}" aria-label="${esc(n)}">${esc(shortNm(n))}</button>`).join('')}</div>` +
     (all.length ? `<div class="scroll"><table><tr><th>#</th><th>${selPareto === 'Semua' ? 'Nama Outlet' : 'Nama Outlet'}</th><th class="r">MTD</th><th class="r">LM</th><th class="r">vs LM</th><th class="r">Kum.</th></tr>${rows}</table></div>` : empty('Tidak ada outlet untuk filter ini.'))) + `</div>
   <div class="note" style="margin-top:8px">Pareto SKU depo belum tersedia (membutuhkan query penjualan per SKU; d.skupelanggan berisi unit per pelanggan dan terlalu besar untuk HP).</div>`;
 }
@@ -577,7 +583,7 @@ function detail(sales) {
   const avg = k => pc.length ? pc.reduce((a, r) => a + num(r[k]), 0) / pc.length : null;
   const mine = prioritas(D['d.30pareto'] || []).filter(x => x.r.szname === s.nama).slice(0, 6);
   return panel('Detail per salesman', 'd.performance · d.salesmanlob · d.tpom · d.rangkul · d.pcacec · d.30pareto',
-    `<div class="chips" role="group" aria-label="Pilih salesman">${sales.map(x => `<button type="button" data-sel2="${esc(x.nama)}" aria-pressed="${x.nama === selSales}">${esc(x.nama)}</button>`).join('')}</div>
+    `<div class="chips" role="group" aria-label="Pilih salesman">${sales.map(x => `<button type="button" data-sel2="${esc(x.nama)}" aria-pressed="${x.nama === selSales}" title="${esc(x.nama)}" aria-label="${esc(x.nama)}">${esc(shortNm(x.nama))}</button>`).join('')}</div>
     <div class="grid g2"><div>
      <div class="cols" style="margin-bottom:8px">
       <div class="panel kpi ${rag(s.pace)}"><div class="lbl">Sales MTD · Tim ${esc(s.tim)}</div><div class="val">${jt(s.akt)}</div><div class="sm">Target ${jt(s.target)} · Ach ${pct(s.ach, 1)} · pace ${pct(s.pace)}</div></div>
@@ -608,6 +614,7 @@ function render() {
   let body;
   try { body = ROUTES[cur](); } catch (e) { console.error(e); body = `<div class="state"><h2>Halaman gagal ditampilkan</h2><p class="note">Format data tidak sesuai harapan: ${esc(e.message)}</p></div>`; }
   app.innerHTML = header() + body;
+  app.querySelectorAll('.chips').forEach(c => { const a = c.querySelector('[aria-pressed=true]'); if (a) c.scrollLeft = Math.max(0, a.offsetLeft - (c.clientWidth - a.offsetWidth) / 2); });
   app.querySelectorAll('[data-par]').forEach(b => b.onclick = () => { selPareto = b.dataset.par; render(); });
   app.querySelectorAll('[data-fil]').forEach(b => b.onclick = () => { selFilter = b.dataset.fil; render(); });
   app.querySelectorAll('[data-sel2]').forEach(b => b.onclick = () => { selSales = b.dataset.sel2; render(); });
