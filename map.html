@@ -172,11 +172,11 @@ body{font-family:'Archivo',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .chips button[aria-pressed=true]{box-shadow:0 2px 8px #15513340}
 .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 @media (min-width:1000px){.pgrid{grid-template-columns:repeat(3,1fr)}}
-.pbox{background:#F7FAF8;border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;grid-template-rows:auto 28px auto;gap:2px;min-width:0}
-.pbox .l{font-size:12px;font-weight:700;color:var(--mut);letter-spacing:.02em}
+.pbox{background:#F7FAF8;border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:4px;min-width:0}
+.pbox .l{white-space:nowrap;font-size:12px;font-weight:700;color:var(--mut);letter-spacing:.02em}
 .pbox .r{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .pbox .v{font-size:22px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
-.pbox .s{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbox .t{font-weight:500}
 .state button{background:#FF9800;color:#2b1700}
 .kpi.y{border-left-color:#FF9800}
 .hdr,.panel,.state{border-radius:16px}
@@ -585,11 +585,11 @@ function detail(sales) {
   const rgDepo = (D['d.rangkul'] || []).find(r => r.szname === 'Total Depo');
   const pc = (D['d.pcacec'] || []).filter(r => r.szname === s.nama);
   const ps = (D['d.prosessalesman'] || []).find(r => r.szname === s.nama);
-  const pbx = (lbl, v, sub, r, txt) => `<div class="pbox"><div class="l">${lbl}</div><div class="r"><span class="v">${v}</span>${r != null ? pill(r, txt) : '<span></span>'}</div><div class="s">${sub}</div></div>`;
-  const kp = (lbl, k, d = 1, extra = '') => { const a = ps['A.' + k], t = ps['T.' + k], r = t > 0 && a != null ? num(a) / num(t) : null; return pbx(lbl, a != null ? fmt(a, d) : '–', t > 0 ? 'target ' + fmt(t, d) + extra : '&nbsp;', r, r != null ? pct(r) : ''); };
+  const pbx = (lbl, v, r, txt) => `<div class="pbox"><div class="l">${lbl}</div><div class="r"><span class="v">${v}</span>${r != null ? pill(r, txt) : '<span></span>'}</div></div>`;
+  const kp = (lbl, k, d = 1) => { const a = ps['A.' + k], t = ps['T.' + k], r = t > 0 && a != null ? num(a) / num(t) : null; return pbx(`${lbl}${t > 0 ? ` <span class="t">(T=${fmt(t, d)})</span>` : ''}`, a != null ? fmt(a, d) : '–', r, r != null ? pct(r) : ''); };
   const jksN = (D['d.jks'] || []).filter(r => r.szname === s.nama).reduce((a, r) => a + num(r['CR JKS']), 0);
-  const caBox = (ps && ps['A.CA'] != null) ? pbx('CA (MTD)', fmt(ps['A.CA']), jksN > 0 ? 'JKS ' + fmt(jksN) : (D['d.jks'] ? 'JKS –' : 'd.jks belum ada'), jksN > 0 ? num(ps['A.CA']) / jksN : null, jksN > 0 ? pct(num(ps['A.CA']) / jksN) : '') : pbx('CA (MTD)', '–', '&nbsp;', null, '');
-  const procHtml = ps ? `<div class="pgrid">${kp('PC', 'PC')}${kp('AC', 'AC')}${kp('EC', 'EC')}${kp('ET', 'ET')}${kp('Avg SKU', 'AvgSKU', 1, ' · sejak tgl 1')}${caBox}</div>` : null;
+  const caBox = (ps && ps['A.CA'] != null) ? pbx(`CA MTD${jksN > 0 ? ` <span class="t">(JKS=${fmt(jksN)})</span>` : ''}`, fmt(ps['A.CA']), jksN > 0 ? num(ps['A.CA']) / jksN : null, jksN > 0 ? pct(num(ps['A.CA']) / jksN) : '') : pbx('CA MTD', '–', null, '');
+  const procHtml = ps ? `<div class="pgrid">${kp('PC', 'PC')}${kp('AC', 'AC')}${kp('EC', 'EC')}${kp('ET', 'ET')}${kp('Avg SKU', 'AvgSKU')}${caBox}</div>` : null;
   const avg = k => pc.length ? pc.reduce((a, r) => a + num(r[k]), 0) / pc.length : null;
   const mine = prioritas(D['d.30pareto'] || []).filter(x => x.r.szname === s.nama).slice(0, 6);
   return panel('Detail per salesman', 'd.performance · d.salesmanlob · d.tpom · d.rangkul · d.pcacec · d.30pareto',
