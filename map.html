@@ -259,8 +259,9 @@ function derive() {
   D.lobs = dash.filter(r => !['TOTAL', 'ALL GROUP', 'ALL Non GROUP'].includes(r.LOB));
   D.sales = (D['d.performance'] || []).filter(s => !/coordinator/i.test(s['Tipe Salesman'] || '')).map(s => ({
     nama: s.szname, tim: teamOf(s['Tipe Salesman']), tipe: s['Tipe Salesman'], target: num(s.Target), akt: num(s.Actual),
-    ach: num(s.Ach), pace: num(s.Ach) / (D.tg || 1)
+    ach: num(s.Ach), pace: num(s.Ach) / (D.tg || 1), gsC: s['Customer GS'], gsN: s['Green Store'], gsP: s['GS %']
   }));
+  D.gsDepo = (D['d.performance'] || []).find(s => /coordinator/i.test(s['Tipe Salesman'] || '') && s['Customer GS'] != null) || null;
   const so = (D['d.soharian'] || []).filter(r => r && r.Tgl && r.Tgl !== 0 && (num(r.SO) > 0 || num(r.DO) > 0));
   D.days = so.map(r => { const [m, d, y] = String(r.Tgl).split('/').map(Number); return { dt: new Date(y, m - 1, d), tgt: num(r.Target), so: num(r.SO), do: num(r.DO) }; })
     .filter(r => !isNaN(r.dt)).sort((a, b) => a.dt - b.dt);
@@ -318,7 +319,7 @@ function pRingkasan() {
   } else h += `<div class="panel span2">${empty('Baris TOTAL tidak ada di d.dashboard.')}</div>`;
   if (pr) {
     const sr = num(pr['A.PC']) > 0 ? num(pr['A.EC']) / num(pr['A.PC']) : null, srT = num(pr['T.PC']) > 0 ? num(pr['T.EC']) / num(pr['T.PC']) : null;
-    h += `<div class="panel kpi ${rag(num(pr.Ach_CA))}"><div class="lbl">Outlet aktif (CA)</div><div class="val">${fmt(pr['A.CA'])}</div><div class="sm">Ach ${pct(pr.Ach_CA)} · CR ${fmt(pr['A.CR'])} dari target ${fmt(pr['T.CR'])}</div></div>`;
+    h += `<div class="panel kpi ${rag(num(pr.Ach_CA))}"><div class="lbl">Outlet aktif (CA)</div><div class="val">${fmt(pr['A.CA'])}</div><div class="sm">Ach ${pct(pr.Ach_CA)} · CR ${fmt(pr['A.CR'])} dari target ${fmt(pr['T.CR'])}</div>${D.gsDepo ? `<div class="sm">Green Store <b>${fmt(D.gsDepo['Green Store'])}</b> dari ${fmt(D.gsDepo['Customer GS'])} outlet (${pct(D.gsDepo['GS %'], 1)})</div>` : ''}</div>`;
     h += `<div class="panel kpi ${sr != null && srT ? rag(sr / srT) : ''}"><div class="lbl">Strike rate (EC ÷ PC)</div><div class="val">${sr != null ? pct(sr) : '–'}</div><div class="sm">EC ${fmt(pr['A.EC'], 1)} ÷ PC ${fmt(pr['A.PC'], 1)} per hari</div>${srT ? `<div class="sm">Target ${pct(srT)}</div>` : ''}</div>`;
     h += `<div class="panel kpi ${rag(num(pr.Ach_AvgSKU))}"><div class="lbl">LPC (Avg SKU)</div><div class="val">${fmt(pr['A.AvgSKU'], 1)}</div><div class="sm">Target ${fmt(pr['T.AvgSKU'], 1)} · Ach ${pct(pr.Ach_AvgSKU)}</div><div class="sm">Rata-rata berjalan sejak tanggal 1; di awal bulan cenderung rendah</div></div>`;
   } else h += `<div class="panel span2">${empty(miss('d.depoproses') + ' KPI outlet, strike rate, dan LPC kosong.')}</div>`;
@@ -508,7 +509,7 @@ function detail(sales) {
      <div class="cols" style="margin-bottom:8px">
       <div class="panel kpi ${rag(s.pace)}"><div class="lbl">Sales MTD · Tim ${esc(s.tim)}</div><div class="val">${jt(s.akt)}</div><div class="sm">Target ${jt(s.target)} · Ach ${pct(s.ach, 1)} · pace ${pct(s.pace)}</div></div>
       <div class="panel kpi ${need != null && rr != null ? rag(rr / Math.max(need, 1)) : ''}"><div class="lbl">Run-rate dibutuhkan</div><div class="val">${need != null ? jt(Math.max(need, 0)) : 'Selesai'}</div><div class="sm">${rr != null ? `per HK · aktual ${jt(rr)}/HK` : ''}</div></div></div>
-     ${(rg || rgDepo) ? `<div class="panel" style="margin-bottom:8px"><b style="font-size:13px">Rangkul (BarKul)</b><div class="sm note">${rg ? `${esc(s.nama)}: ${jt(rg.Sales)}${num(rg['T.Sales']) > 0 ? ` / ${jt(rg['T.Sales'])} ${pill(num(rg['Ach Sales']) / (D.tg || 1), pct(rg['Ach Sales']))}` : ''}` : ''}${rgDepo ? `<br>Depo: ${jt(rgDepo.Sales)} / ${jt(rgDepo['T.Sales'])} ${pill(num(rgDepo['Ach Sales']) / (D.tg || 1), pct(rgDepo['Ach Sales']))}` : ''}</div></div>` : ''}
+     ${(rg || rgDepo || s.gsC != null) ? `<div class="cols" style="margin-bottom:8px">${(rg || rgDepo) ? `<div class="panel" style="margin-bottom:8px"><b style="font-size:13px">Rangkul (BarKul)</b><div class="sm note">${rg ? `${esc(s.nama)}: ${jt(rg.Sales)}${num(rg['T.Sales']) > 0 ? ` / ${jt(rg['T.Sales'])} ${pill(num(rg['Ach Sales']) / (D.tg || 1), pct(rg['Ach Sales']))}` : ''}` : ''}${rgDepo ? `<br>Depo: ${jt(rgDepo.Sales)} / ${jt(rgDepo['T.Sales'])} ${pill(num(rgDepo['Ach Sales']) / (D.tg || 1), pct(rgDepo['Ach Sales']))}` : ''}</div></div>` : '<div></div>'}${s.gsC != null ? `<div class="panel"><b style="font-size:13px">Green Store</b><div class="sm note">${esc(s.nama)}: <b>${fmt(s.gsN)}</b> dari ${fmt(s.gsC)} outlet (${pct(s.gsP, 1)})${D.gsDepo ? `<br>Depo: <b>${fmt(D.gsDepo['Green Store'])}</b> dari ${fmt(D.gsDepo['Customer GS'])} outlet (${pct(D.gsDepo['GS %'], 1)})` : ''}</div></div>` : '<div></div>'}</div>` : ''}
      <div class="panel"><b style="font-size:13px">Proses harian (rata-rata mingguan)</b>${pc.length ? `${procHtml || ('' + `<div class="cols" style="margin-top:6px"><div class="kpi sm">PC<div class="val" style="font-size:18px">${fmt(avg('Avg PC per Day'), 1)}</div></div><div class="kpi sm">AC<div class="val" style="font-size:18px">${fmt(avg('Avg AC per Day'), 1)}</div></div><div class="kpi sm">EC<div class="val" style="font-size:18px">${fmt(avg('Avg EC per Day'), 1)}</div></div><div class="kpi sm">Minggu<div class="val" style="font-size:18px">${pc.length}</div></div></div><div class="note" style="margin-top:4px">Target per salesman belum ada di d.pcacec.</div>`)}` : empty(D['d.pcacec'] ? 'Tidak ada data proses untuk salesman ini di d.pcacec.' : miss('d.pcacec'))}</div>
     </div><div>
      <b style="font-size:13px">Capaian per LOB (salesman ini)</b>${lobH}
