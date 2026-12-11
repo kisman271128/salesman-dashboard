@@ -208,6 +208,23 @@ body{font-family:'Archivo',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .pcT .pcb{margin:8px 0 6px;height:10px}
 .pcf .up,.pcf .dn{font-weight:600}
 .pcg>.pcT{grid-column:1/-1}
+.top .plus{display:inline-block;margin-left:8px;padding:3px 13px;border-radius:999px;background:linear-gradient(180deg,#FFE08A,#F5A524);color:#155133;font-weight:800;font-size:13px;letter-spacing:.01em;box-shadow:0 0 14px #FFC83D66,inset 0 1px 0 #fff8;white-space:nowrap}
+.top b{white-space:nowrap}
+.ctb{display:block;font-size:12px;color:var(--gt);font-weight:600}
+.wk .wk-sum{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-bottom:6px}.wk .wk-n{font-size:32px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}.wk .wk-u{font-size:12.5px;color:var(--mut)}
+.wk .wk-pill{white-space:normal;text-align:right}
+.wk .wk-tip{margin-top:6px;font-size:13px;font-weight:600;background:#F1F7F3;border-radius:10px;padding:8px 12px;min-height:38px}
+.wk-g{cursor:pointer;outline:none}.wk-g.sel .wk-bar,.wk-g:focus-visible .wk-bar{filter:brightness(1.12) drop-shadow(0 2px 4px #15513355)}
+.wk-bar{transform-box:fill-box;transform-origin:bottom;transform:scaleY(0)}
+.wk.in .wk-bar{animation:wkgrow .9s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(var(--i)*90ms)}
+@keyframes wkgrow{to{transform:scaleY(1)}}
+.wk-lbl{opacity:0}.wk.in .wk-lbl{animation:wkfade .5s ease forwards;animation-delay:calc(var(--i)*90ms + 600ms)}
+@keyframes wkfade{to{opacity:1}}
+.wk-tl{stroke-dashoffset:var(--len)}.wk.in .wk-tl{animation:wkdraw 1.3s ease .3s forwards}
+@keyframes wkdraw{to{stroke-dashoffset:0}}
+.wk-dot{transform-box:fill-box;transform-origin:center;opacity:0}.wk.in .wk-dot{opacity:1;animation:wkpulse 1.9s ease-out 1.4s infinite}
+@keyframes wkpulse{0%{transform:scale(1);opacity:1}70%{transform:scale(2.4);opacity:0}100%{transform:scale(1);opacity:0}}
+@media (prefers-reduced-motion:reduce){.wk-bar{transform:none!important;animation:none!important}.wk-lbl{opacity:1!important;animation:none!important}.wk-tl{stroke-dashoffset:0!important;animation:none!important}.wk-dot{opacity:1;animation:none!important}}
 .state button{background:#FF9800;color:#2b1700}
 .kpi.y{border-left-color:#FF9800}
 .hdr,.panel,.state{border-radius:16px}
@@ -223,7 +240,7 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 </head>
 <body>
 <header class="top">
-  <b>Insight <span class="lg2">Depo</span> - SAMOne+</b>
+  <b>Insight Depo</b><span class="plus">SAMOne+</span>
   <nav class="tabs" id="tabs" aria-label="Halaman"></nav>
   <span class="sp"></span>
   <button class="out" id="btnOut" type="button">Keluar</button>
@@ -511,19 +528,36 @@ function weekly() {
     if (!cur || cur.k !== k) { cur = { k, a: d.dt, b: d.dt, so: 0, tgt: 0 }; W.push(cur); }
     cur.b = d.dt; cur.so += d.so; cur.tgt += d.tgt;
   });
-  const wd = 640, ht = 220, pl = 40, pb = 28, pt = 12, max = Math.max(...W.map(w => Math.max(w.so, w.tgt))) * 1.1 || 1, n = W.length, bw = (wd - pl - 8) / n;
+  const wd = 640, ht = 230, pl = 40, pb = 30, pt = 22, max = Math.max(...W.map(w => Math.max(w.so, w.tgt))) * 1.12 || 1, n = W.length, bw = (wd - pl - 8) / n;
   const y = v => pt + (ht - pt - pb) * (1 - v / max);
-  let s = `<svg viewBox="0 0 ${wd} ${ht}" width="100%" role="img" aria-label="Tren mingguan Sales Order terhadap target">`;
+  const cx = i => pl + i * bw + bw / 2;
+  const tS = W.reduce((a, w) => a + w.so, 0), tT = W.reduce((a, w) => a + w.tgt, 0), rt = tT > 0 ? tS / tT : 0;
+  const col = r => r >= 1 ? '#1E6B45' : r >= 0.9 ? '#E5A50A' : '#D64545';
+  let len = 0; for (let i = 1; i < n; i++) len += Math.hypot(cx(i) - cx(i - 1), y(W[i].tgt) - y(W[i - 1].tgt));
+  const info = w => { const r = w.tgt > 0 ? w.so / w.tgt : 0; return `Minggu ${w.a.getDate()}–${w.b.getDate()} ${BLN[w.b.getMonth()]} · SO ${jt(w.so)} · Target ${jt(w.tgt)} · ${pct(r)}`; };
+  let g = `<svg viewBox="0 0 ${wd} ${ht}" width="100%" role="img" aria-label="Tren mingguan Sales Order terhadap target"><defs><linearGradient id="wkg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2F8F5B"/><stop offset="1" stop-color="#155133"/></linearGradient></defs>`;
   const step = niceStep(max);
-  for (let v = 0; v <= max; v += step) s += `<line x1="${pl}" x2="${wd}" y1="${y(v)}" y2="${y(v)}" stroke="#e5e9ee"/><text x="${pl - 4}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#566577">${fmt(v / 1e6)}</text>`;
+  for (let v = 0; v <= max; v += step) g += `<line x1="${pl}" x2="${wd}" y1="${y(v)}" y2="${y(v)}" stroke="#e5e9ee"/><text x="${pl - 4}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#566577">${fmt(v / 1e6)}</text>`;
   W.forEach((w, i) => {
-    const x0 = pl + i * bw + bw * 0.12, bww = bw * 0.36, r = w.tgt > 0 ? w.so / w.tgt : 0;
-    s += `<rect x="${x0}" y="${y(w.so)}" width="${bww}" height="${y(0) - y(w.so)}" fill="#0f4c81" rx="2"/><rect x="${x0 + bww + 3}" y="${y(w.tgt)}" width="${bww}" height="${y(0) - y(w.tgt)}" fill="#c3cedb" rx="2"/>`;
-    s += `<text x="${x0 + bww / 2}" y="${y(w.so) - 4}" text-anchor="middle" font-size="11" fill="#1c2733">${pct(r)}</text>`;
-    s += `<text x="${pl + i * bw + bw / 2}" y="${ht - 8}" text-anchor="middle" font-size="11" fill="#566577">${w.a.getDate()}–${w.b.getDate()} ${BLN[w.b.getMonth()]}</text>`;
+    const r = w.tgt > 0 ? w.so / w.tgt : 0, bww = bw * 0.54, x0 = cx(i) - bww / 2, last = i === n - 1;
+    g += `<g class="wk-g" data-tip="${esc(info(w))}" style="--i:${i}" tabindex="0"><rect class="wk-bar" x="${x0}" y="${y(w.so)}" width="${bww}" height="${Math.max(y(0) - y(w.so), 1)}" rx="5" fill="${r >= 1 ? 'url(#wkg)' : col(r)}"/><rect x="${cx(i) - bw / 2}" y="${pt}" width="${bw}" height="${ht - pt - pb}" fill="transparent"/>`;
+    g += `<text class="wk-lbl" x="${cx(i)}" y="${y(w.so) - 6}" text-anchor="middle" font-size="12" font-weight="700" fill="#16233F">${pct(r)}</text></g>`;
+    g += `<text x="${cx(i)}" y="${ht - 9}" text-anchor="middle" font-size="11" fill="#566577">${w.a.getDate()}–${w.b.getDate()} ${BLN[w.b.getMonth()]}</text>`;
   });
-  s += `</svg><div class="legend"><span><i style="background:#0f4c81"></i>Sales Order</span><span><i style="background:#c3cedb"></i>Target</span></div><div class="note" style="margin-top:4px">Juta rupiah per minggu (Senin–Minggu). Label di atas batang = SO ÷ target.</div>`;
-  return s;
+  g += `<polyline class="wk-tl" style="--len:${Math.ceil(len) + 4}" points="${W.map((w, i) => `${cx(i)},${y(w.tgt)}`).join(' ')}" fill="none" stroke="#FF9800" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${Math.ceil(len) + 4}"/>`;
+  W.forEach((w, i) => { g += `<circle cx="${cx(i)}" cy="${y(w.tgt)}" r="3.5" fill="#fff" stroke="#FF9800" stroke-width="2"/>`; });
+  const L = W[n - 1]; g += `<circle class="wk-dot" cx="${cx(n - 1)}" cy="${y(L.so)}" r="6" fill="${col(L.tgt > 0 ? L.so / L.tgt : 0)}"/></svg>`;
+  return `<div class="wk" id="wk"><div class="wk-sum"><div><div class="wk-n" data-count="${Math.round(tS / 1e6)}">${fmt(tS / 1e6)}</div><div class="wk-u">jt Sales Order MTD</div></div><span class="wk-pill pill ${rag(rt)}">${pct(rt, 1)} dari target minggu berjalan</span></div>${g}
+    <div class="wk-tip" id="wkTip" aria-live="polite">${esc(info(L))}</div>
+    <div class="legend"><span><i style="background:#1E6B45"></i>SO ≥ target</span><span><i style="background:#E5A50A"></i>90–99%</span><span><i style="background:#D64545"></i>&lt; 90%</span><span><i style="background:#FF9800"></i>Target</span></div></div>`;
+}
+function initWeekly() {
+  const w = document.getElementById('wk'); if (!w) return;
+  const red = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const go = () => { w.classList.add('in'); const c = w.querySelector('[data-count]'); if (c && !red) { const to = +c.dataset.count, t0 = performance.now(); const f = t => { const k = Math.min((t - t0) / 900, 1), e = 1 - Math.pow(1 - k, 3); c.textContent = fmt(to * e); if (k < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); } };
+  if ('IntersectionObserver' in window && !red) { const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); go(); } }, { threshold: 0.2 }); io.observe(w); } else go();
+  const tip = document.getElementById('wkTip');
+  w.querySelectorAll('.wk-g').forEach(g => { const show = () => { tip.textContent = g.dataset.tip; w.querySelectorAll('.wk-g').forEach(x => x.classList.toggle('sel', x === g)); }; g.addEventListener('click', show); g.addEventListener('focus', show); g.addEventListener('mouseenter', show); });
 }
 function niceStep(max) { const raw = max / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
 function pDiagnosa() {
@@ -532,14 +566,16 @@ function pDiagnosa() {
   const tm = {}; D.sales.forEach(s => { (tm[s.tim] = tm[s.tim] || { a: 0, t: 0 }); tm[s.tim].a += s.akt; tm[s.tim].t += s.target; });
   const tim = Object.entries(tm).map(([k, v]) => ({ k, ...v, p: v.t > 0 ? v.a / v.t / D.tg : 0 })).sort((a, b) => a.p - b.p)
     .map(t => `<div class="row n3"><div class="nm"><b>Tim ${esc(t.k)}</b><span>${jt(t.a)} / ${jt(t.t)}</span></div>${bar(t.p)}<div class="num">${pill(t.p, pct(t.p))}</div></div>`).join('');
-  const kat = D.lobs.filter(l => num(l.BP) > 0).map(l => ({ l, p: num(l.Actual) / num(l.BP) / D.tg })).sort((a, b) => a.p - b.p)
-    .map(({ l, p }) => `<div class="row n3"><div class="nm"><b>${esc(l.LOB)}</b><span>${jt(l.Actual)} / ${jt(l.BP)} · LM ${dlt(growth(l.Actual, l.LM))}</span></div>${bar(p)}<div class="num">${pill(p, pct(p))}</div></div>`).join('');
+  const typ = {}; (D['d.salesmanlob'] || []).filter(r => !['TOTAL', 'GPPJ & GEN', 'GBS & OTHERS'].includes(r.LOB)).forEach(r => { (typ[r.LOB] = typ[r.LOB] || { a: 0, t: 0 }); typ[r.LOB].a += num(r.Actual); typ[r.LOB].t += num(r.Target); });
+  const totA = D.total ? num(D.total.Actual) : Object.values(typ).reduce((a, v) => a + v.a, 0);
+  const catL = Object.entries(typ).filter(([, v]) => v.t > 0).map(([k, v]) => ({ k, ...v, p: v.a / v.t / D.tg, c: totA > 0 ? v.a / totA : 0 })).filter(x => x.p < 1).sort((a, b) => b.a - a.a);
+  const kat = catL.map(x => `<div class="row n3"><div class="nm"><b>${esc(x.k)}</b><span>${jt(x.a)} / ${jt(x.t)} · Gap ${jt(x.a - x.t)}</span><span class="ctb">Kontribusi ${pct(x.c, 1)} dari total depo</span></div>${bar(x.p)}<div class="num">${pill(x.p, 'Pace ' + pct(x.p))}</div></div>`).join('');
   const pom = {}; (D['d.tpom'] || []).forEach(r => { const k = r.SKU || r.NickName; (pom[k] = pom[k] || { t: 0, a: 0 }); pom[k].t += num(r['T.POM']); pom[k].a += num(r['A.POM']); });
   const sku = Object.entries(pom).filter(([, v]) => v.t > 0).map(([k, v]) => ({ k, ...v, r: v.a / v.t })).sort((a, b) => a.r - b.r);
-  let h = `<div class="grid g3">` + panel('Klasemen salesman (pace terendah di atas)', 'Bar = pace (Ach ÷ time gone); ketuk baris untuk detail di Tindakan', low.length ? rows + `<div style="margin-top:8px">${legend}</div>` : empty('d.performance kosong.'));
-  h += `<div class="grid">` + panel('Klasemen tim', 'Gabungan salesman per tim (kata terakhir jabatan)', tim || empty('Tidak ada data tim.')) + panel('Sales per principle', 'Pace terendah di atas · aktual vs target bulan (d.dashboard)', kat || empty('Tidak ada principle bertarget.')) + `</div></div>`;
-  h += `<div class="grid g2" style="margin-top:10px">` + panel('Distribusi SKU fokus (POM)', 'Outlet POM aktual vs target, total semua salesman (d.tpom)', D['d.tpom'] ? (sku.length ? sku.map(s => `<div class="row n3"><div class="nm"><b>${esc(s.k)}</b><span>${fmt(s.a)} / ${fmt(s.t)} outlet</span></div>${bar(s.r)}<div class="num">${pill(s.r, pct(s.r))}</div></div>`).join('') : empty('Tidak ada target POM.')) : empty(miss('d.tpom')))
-    + panel('Tren mingguan', 'Sales Order vs target dari d.soharian', weekly()) + `</div>`;
+  let h = `<div class="grid" style="margin-bottom:10px">` + panel('Tren mingguan', 'Sales Order vs target mingguan (d.soharian) · ketuk batang untuk rincian', weekly()) + `</div><div class="grid g3">` + panel('Klasemen salesman (pace terendah di atas)', 'Bar = pace (Ach ÷ time gone); ketuk baris untuk detail di Tindakan', low.length ? rows + `<div style="margin-top:8px">${legend}</div>` : empty('d.performance kosong.'));
+  h += `<div class="grid">` + panel('Klasemen tim', 'Gabungan salesman per tim (kata terakhir jabatan)', tim || empty('Tidak ada data tim.')) + panel('Kategori terbesar yang belum pace', 'Principle-TYPE, urut kontribusi sales terbesar · pace &lt; 100% (d.salesmanlob)', kat || empty(D['d.salesmanlob'] ? 'Semua kategori sudah mencapai pace.' : miss('d.salesmanlob'))) + `</div></div>`;
+  h += `<div class="grid" style="margin-top:10px">` + panel('Distribusi SKU fokus (POM)', 'Outlet POM aktual vs target, total semua salesman (d.tpom)', D['d.tpom'] ? (sku.length ? sku.map(s => `<div class="row n3"><div class="nm"><b>${esc(s.k)}</b><span>${fmt(s.a)} / ${fmt(s.t)} outlet</span></div>${bar(s.r)}<div class="num">${pill(s.r, pct(s.r))}</div></div>`).join('') : empty('Tidak ada target POM.')) : empty(miss('d.tpom')))
+    + `</div>`;
   return h;
 }
 
@@ -685,6 +721,7 @@ function render() {
   let body;
   try { body = ROUTES[cur](); } catch (e) { console.error(e); body = `<div class="state"><h2>Halaman gagal ditampilkan</h2><p class="note">Format data tidak sesuai harapan: ${esc(e.message)}</p></div>`; }
   app.innerHTML = header() + body;
+  initWeekly();
   app.querySelectorAll('.chips').forEach(c => { const a = c.querySelector('[aria-pressed=true]'); if (a) c.scrollLeft = Math.max(0, a.offsetLeft - (c.clientWidth - a.offsetWidth) / 2); });
   app.querySelectorAll('[data-go]').forEach(a => a.onclick = e => { e.preventDefault(); const t = a.dataset.go && document.getElementById(a.dataset.go); if (t && curPage() === a.dataset.page) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); else location.hash = a.dataset.page; });
   app.querySelectorAll('[data-par]').forEach(b => b.onclick = () => { selPareto = b.dataset.par; render(); });
