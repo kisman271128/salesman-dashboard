@@ -197,6 +197,15 @@ body{font-family:'Archivo',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .mc.wide{grid-column:1/-1}
 .k6>.panel:last-child:nth-child(even){grid-column:1/-1}
 @media (min-width:760px){.k6>.panel:last-child:nth-child(even){grid-column:auto}}
+.pc{display:grid;gap:6px;align-content:start}
+.pc .pch{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.pc .pch b{font-size:13.5px;letter-spacing:.03em;text-transform:uppercase;padding-top:3px}
+.pc .pn,.pc .pcn{font-size:26px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}.pc .pcn span{font-size:14px;font-weight:600;color:var(--mut)}
+.pc .pcs{font-size:13px;color:var(--mut)}
+.pc .pcb{position:relative;height:8px;border-radius:4px;background:#E2E8F0;margin:6px 0 4px}.pc .pcb i{display:block;height:100%;border-radius:4px;background:#155133}.pc .pcb span{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--ink);border-radius:1px}
+.pc .pcf{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut)}.pc .pcf .dm{color:var(--mut)}
+.pcT{background:linear-gradient(135deg,#155133,#1E6B45);color:#fff;border:0;padding:16px}.pcT .pcn{font-size:34px}.pcT .pcn span,.pcT .pcs,.pcT .pcf{color:#CDE8D8}.pcT .pcb{background:#ffffff33}.pcT .pcb i{background:#fff}.pcT .pcb span{background:#FF9800}
+.pcT .up{color:#86EFAC}.pcT .dn{color:#FCA5A5}.pcT .pcf .dm{color:#CDE8D8}
+.pcg>.pcT{grid-column:1/-1}
 .state button{background:#FF9800;color:#2b1700}
 .kpi.y{border-left-color:#FF9800}
 .hdr,.panel,.state{border-radius:16px}
@@ -462,13 +471,16 @@ function pRingkasan() {
   /* Principle */
   h += `<div class="h3" id="sec-principle" style="margin-top:16px">Performa per principle · MTD</div><div class="pcg">`;
   const cards = (T ? [{ n: 'TOTAL DEPO', r: T, total: true }] : []).concat(D.lobs.map(l => ({ n: l.LOB, r: l })));
+  const dl2 = v => v == null ? '<span class="dm">-</span>' : `<span class="${v >= 0 ? 'up' : 'dn'}">${v >= 0 ? '▲ +' : '▼ -'}${pct(Math.abs(v))}</span>`;
   h += cards.map(c => {
     const r = c.r, bp = num(r.BP), ach = bp > 0 ? num(r.Actual) / bp : null, pace = ach == null ? null : ach / D.tg;
-    return `<div class="panel kpi ${pace == null ? '' : rag(pace)}" ${c.total ? 'style="background:#f4f8fc"' : ''}>
-      <div class="top2"><b>${esc(c.n)}</b>${pace == null ? '<span class="pill n">tanpa target</span>' : pill(pace, 'pace ' + pct(pace))}</div>
-      <div class="val">${ach == null ? '–' : pct(ach, 1)} <span class="sm">Ach</span></div>${pace == null ? '' : bar(pace)}
-      <div class="sm">${jt(r.Actual)} / ${jt(bp)}</div>
-      <div class="mini"><div>Gap vs target<b class="${num(r.Gap) >= 0 ? 'up' : 'dn'}">${num(r.Gap) >= 0 ? '+' : ''}${jt(r.Gap)}</b></div><div>vs L3M<b>${dlt(growth(r.Actual, r['3LM']))}</b></div><div>vs LM<b>${dlt(growth(r.Actual, r.LM))}</b></div><div>vs LY<b>${dlt(growth(r.Actual, r.LY))}</b></div></div></div>`;
+    const gap = num(r.Gap);
+    return `<div class="panel pc${c.total ? ' pcT' : ''}">
+      <div class="pch"><b>${esc(c.n)}</b>${pace == null ? '<span class="pill n">tanpa target</span>' : pill(pace, `Pace ${pct(pace)} · Gap ${gap >= 0 ? '+' : ''}${jt(gap)}`)}</div>
+      <div class="pcn">${ach == null ? '–' : pct(ach, 1)} <span>Ach</span></div>
+      <div class="pcs">${jt(r.Actual)} / ${jt(bp)}</div>
+      ${ach == null ? '' : `<div class="pcb" role="img" aria-label="Capaian ${pct(ach, 1)}, time gone ${pct(D.tg)}"><i style="width:${Math.min(Math.max(ach, 0), 1) * 100}%"></i><span style="left:${Math.min(D.tg, 1) * 100}%"></span></div>`}
+      <div class="pcf"><span>L3M: ${dl2(growth(r.Actual, r['3LM']))}</span><span>LM: ${dl2(growth(r.Actual, r.LM))}</span><span>LY: ${dl2(growth(r.Actual, r.LY))}</span></div></div>`;
   }).join('');
   h += `</div>`;
   /* Proses */
