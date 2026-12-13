@@ -249,6 +249,33 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 .tt-g{cursor:pointer;outline:none}.tt-g.sel .tt-bar{filter:brightness(1.15) drop-shadow(0 2px 4px #15513355)}.tt-g.sel .tt-dot{stroke-width:3}
 .legend i.ln{background:none;border-top:2px dashed #d64545;height:0;width:14px;border-radius:0}
 .sumbox{margin-top:8px;background:#F4F6F9;border-radius:10px;padding:9px 12px;font-size:12.5px;line-height:1.45;color:var(--mut)}.sumbox b{color:var(--ink)}
+
+/* ───── Tab di dalam halaman (ui-ux-pro-max: segmented tabs, target sentuh 44px, fokus terlihat, gerak dihormati) ───── */
+.stabs-wrap{position:sticky;top:var(--toph,52px);z-index:25;background:var(--bg);margin:0 -12px 10px;padding:6px 12px;border-bottom:1px solid var(--line)}
+.stabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:2px}
+.stabs::-webkit-scrollbar{display:none}
+.stabs button{flex:0 0 auto;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:#fff;color:var(--mut);font-weight:700;font-size:13.5px;cursor:pointer;white-space:nowrap;transition:background-color .18s,color .18s,border-color .18s}
+.stabs button:hover{border-color:var(--brand);color:var(--brand)}
+.stabs button[aria-selected=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+.bdg{font-style:normal;font-size:11px;font-weight:800;min-width:18px;height:18px;padding:0 5px;border-radius:9px;display:grid;place-items:center;background:#eef3f9;color:var(--mut)}
+.bdg.r{background:var(--rbg);color:var(--rt)}.bdg.y{background:var(--ybg);color:var(--yt)}.bdg.g{background:var(--gbg);color:var(--gt)}
+.stabs button[aria-selected=true] .bdg{background:#ffffff33;color:#fff}
+.tp{animation:tpin .18s ease-out}
+@keyframes tpin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.tp{animation:none}.stabs button{transition:none}}
+.tall{max-height:min(58vh,560px);overflow:auto}
+.tall th{position:sticky;top:0;background:#fff;z-index:2}
+.more{display:block;width:100%;margin-top:8px;min-height:44px;border:1px dashed var(--brand);background:#fff;border-radius:10px;color:var(--brand);font-weight:700;cursor:pointer}
+.more:hover{background:#f1f8f4}
+tr.subr td{font-size:12.5px;color:var(--mut)}
+tr.subr td:first-child{padding-left:16px}
+button.pjc{text-align:left;cursor:pointer;font:inherit;color:inherit;width:100%}
+button.pjc[aria-pressed=true]{outline:3px solid var(--brand);outline-offset:-2px}
+.ct td,.ct th{padding:6px 4px;font-size:12.5px}.ct .pill{font-size:11px;padding:0 6px}
+.pq{font-size:12.5px;color:var(--mut);margin:0 2px 8px;font-style:italic}
+.lkx{display:inline-block;margin-top:4px;font-weight:700;color:var(--brand);text-decoration:none}
+@media (min-width:760px){.stabs-wrap{margin:0 -16px 10px;padding:6px 16px}}
+.hdr{padding:8px 12px;margin-bottom:8px}.hdr h1{font-size:16px}.hdr .sub{font-size:12px}.hdr>div:last-child{margin-top:4px!important}.chip{font-size:11.5px;margin-bottom:2px}
 </style>
 </head>
 <body>
@@ -267,6 +294,8 @@ const WORKER_URL = 'https://depo-tanjung-api.kisman-pidu.workers.dev';
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod','d.typecat'];
 const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod','d.typecat'];
+const NEWNS = ['d.pareto_outlet','d.pareto_sku','d.projprog','d.weekly_channel','d.stok_ao','d.trendweek'];
+NS.push(...NEWNS); OLAP_NS.push(...NEWNS);
 const PAGES = [
   ['ringkasan','Ringkasan','M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['diagnosa','Diagnosa','M4 20V10M10 20V4M16 20v-7M22 20H2'],
@@ -457,9 +486,10 @@ function extraCards() {
     const a = num(rg['Ach Sales']), pace = a / (D.tg || 1);
     h += mcard('Pencapaian Rangkul (BarKul)', pct(a, 1), '', a, `${jt(rg.Sales)} / ${jt(rg['T.Sales'])} · Gap ${jt(num(rg.Sales) - num(rg['T.Sales']))}<br>Pace ${pct(pace)} dari target waktu berjalan (${pct(D.tg)}, garis di bar)`, { wide: true, tick: D.tg, rg: pace, tone: rag(pace), nop: true });
   }
+  const sk = typeof stokInfo === 'function' ? stokInfo() : null;
+  if (sk) h += mcard('Stok 25 Pareto SKU', sk.kritis, 'SKU kritis', null, `AO ${fmt(sk.ao)} dus · ${sk.over} over · <a class="lkx" href="#tindakan/stok">Lihat Stok &amp; AO →</a>`, { tone: sk.kritis ? 'r' : 'g' });
   return h;
 }
-
 /* ───────── Halaman 1: Ringkasan ───────── */
 function alerts() {
   /* Satu isu per jenis: pace salesman, principle, produktivitas; merah dulu lalu kuning */
@@ -483,6 +513,7 @@ function alertsHtml(al) {
 function pRingkasan() {
   const T = D.total, pr = (D['d.depoproses'] || [])[0];
   let h = '';
+  const TB = [];
   /* KPI depo */
   h += `<div class="h3">Ringkasan depo</div><div class="k6">`;
   if (T) {
@@ -497,9 +528,11 @@ function pRingkasan() {
   } else h += `<div class="panel span2">${empty('Baris TOTAL tidak ada di d.dashboard.')}</div>`;
   h += extraCards();
   h += `</div>`;
+  TB.push({ id: 'kpi', label: 'Ringkasan', html: h }); h = '';
   /* Alert */
   const al = alerts();
   h += `<div class="alr"><h2 class="ah">Perlu Perhatian Segera</h2><div class="as">${al.length ? al.length + ' isu mendesak (Pace &lt; 90%)' : 'Semua indikator di atas ambang'}</div>${al.length ? alertsHtml(al) : `<div class="panel">${empty('Tidak ada isu: semua indikator di atas ambang.')}</div>`}</div>`;
+  TB.push({ id: 'alert', label: 'Perlu Perhatian', html: h, badge: al.length || null, bt: 'r' }); h = '';
   /* Principle */
   h += `<div class="h3" id="sec-principle" style="margin-top:16px">Performa per principle · MTD</div><div class="pcg">`;
   const cards = (T ? [{ n: 'TOTAL DEPO', r: T, total: true }] : []).concat(D.lobs.map(l => ({ n: l.LOB, r: l })));
@@ -516,6 +549,7 @@ function pRingkasan() {
       <div class="pcf"><span>L3M: ${dl2(growth(r.Actual, r['3LM']))}</span><span>LM: ${dl2(growth(r.Actual, r.LM))}</span><span>LY: ${dl2(growth(r.Actual, r.LY))}</span></div></div>`;
   }).join('');
   h += `</div>`;
+  TB.push({ id: 'principle', label: 'Per Principle', html: h }); h = '';
   /* Proses */
   h += `<div class="h3" id="sec-produktivitas">Produktivitas</div>`;
   if (pr) {
@@ -528,7 +562,8 @@ function pRingkasan() {
     }).join('') + `</div>` + (hidden.length ? `<div class="note" style="margin-top:6px">Belum tersedia untuk ${perLabel()} (nilai masih periode lalu, disembunyikan): ${hidden.map(h => h[0]).join(', ')}.</div>` : '');
   } else h += `<div class="panel">${empty(miss('d.depoproses'))}</div>`;
   h += `<div class="panel" style="margin-top:10px"><h2>Cara baca warna</h2><div style="margin-top:6px">${legend}</div><div class="note" style="margin-top:6px">Ach = aktual ÷ target bulan. Warna dan pill pace = Ach ÷ time gone (${pct(D.tg)}). Gap = aktual − target. vs L3M/LM/LY = aktual MTD dibanding rata-rata 3 bulan, bulan lalu, tahun lalu (kosong bila pembanding 0). Ambang 100% / 90% usulan.</div></div>`;
-  return h;
+  TB.push({ id: 'proses', label: 'Produktivitas', html: h });
+  return { tabs: TB };
 }
 
 /* ───────── Halaman 2: Diagnosa ───────── */
@@ -588,11 +623,14 @@ function pDiagnosa() {
     + (catL.length > 5 ? `<button type="button" class="tcm" data-cat="1">${showAllCat ? 'Tampilkan 5 teratas' : 'Lihat semua (' + catL.length + ')'}</button>` : '');
   const pom = {}; (D['d.tpom'] || []).forEach(r => { const k = r.SKU || r.NickName; (pom[k] = pom[k] || { t: 0, a: 0 }); pom[k].t += num(r['T.POM']); pom[k].a += num(r['A.POM']); });
   const sku = Object.entries(pom).filter(([, v]) => v.t > 0).map(([k, v]) => ({ k, ...v, r: v.a / v.t })).sort((a, b) => a.r - b.r);
-  let h = `<div class="grid" style="margin-bottom:10px">` + panel('Tren mingguan', 'Sales Order vs target mingguan (d.soharian) · ketuk batang untuk rincian', weekly()) + `</div><div class="grid g3">` + panel('Klasemen salesman (pace terendah di atas)', 'Bar = pace (Ach ÷ time gone); ketuk baris untuk detail di Tindakan', low.length ? rows + `<div style="margin-top:8px">${legend}</div>` : empty('d.performance kosong.'));
-  h += `<div class="grid">` + panel('Klasemen tim', 'Gabungan salesman per tim (kata terakhir jabatan)', tim || empty('Tidak ada data tim.')) + panel('Principle-TYPE dengan gap terbesar', 'Gap terbesar vs target dan pace di bawah time gone · 5 teratas (d.typecat)', kat || empty(D['d.typecat'] ? 'Semua Principle-TYPE sudah mencapai pace.' : miss('d.typecat'))) + `</div></div>`;
-  h += `<div class="grid" style="margin-top:10px">` + panel('Distribusi SKU fokus (POM)', 'Outlet POM aktual vs target, total semua salesman (d.tpom)', D['d.tpom'] ? (sku.length ? sku.map(s => `<div class="row n3"><div class="nm"><b>${esc(s.k)}</b><span>${fmt(s.a)} / ${fmt(s.t)} outlet</span></div>${bar(s.r)}<div class="num">${pill(s.r, pct(s.r))}</div></div>`).join('') : empty('Tidak ada target POM.')) : empty(miss('d.tpom')))
-    + `</div>`;
-  return h;
+  const T = [
+    { id: 'tim', label: 'Tim & Salesman', html: `<div class="grid g3">` + panel('Klasemen salesman (pace terendah di atas)', 'Bar = pace (Ach ÷ time gone); ketuk baris untuk detail di Tindakan', low.length ? rows + `<div style="margin-top:8px">${legend}</div>` : empty('d.performance kosong.')) + panel('Klasemen tim', 'Gabungan salesman per tim (kata terakhir jabatan)', tim || empty('Tidak ada data tim.')) + `</div>` },
+    { id: 'type', label: 'Principle-TYPE', html: `<div class="grid">` + panel('Principle-TYPE dengan gap terbesar', 'Gap terbesar vs target dan pace di bawah time gone · 5 teratas (d.typecat)', kat || empty(D['d.typecat'] ? 'Semua Principle-TYPE sudah mencapai pace.' : miss('d.typecat'))) + `</div>` },
+    { id: 'channel', label: 'Channel', html: channelTab() },
+    { id: 'pom', label: 'POM', html: `<div class="grid">` + panel('Distribusi SKU fokus (POM)', 'Outlet POM aktual vs target, total semua salesman (d.tpom)', D['d.tpom'] ? (sku.length ? sku.map(s => `<div class="row n3"><div class="nm"><b>${esc(s.k)}</b><span>${fmt(s.a)} / ${fmt(s.t)} outlet</span></div>${bar(s.r)}<div class="num">${pill(s.r, pct(s.r))}</div></div>`).join('') : empty('Tidak ada target POM.')) : empty(miss('d.tpom'))) + `</div>` },
+    { id: 'project', label: 'Project', html: projectTab() }
+  ];
+  return { tabs: T };
 }
 
 /* ───────── Halaman 3: Tren ───────── */
@@ -689,15 +727,17 @@ function pTren() {
     return `<tr><td><b>${d.dt.getDate()} ${BLN[d.dt.getMonth()]}</b></td><td class="r">${fmt(d.tgt / 1e6, 1)}</td><td class="r">${fmt(d.so / 1e6, 1)}</td><td class="r ${d.so - d.tgt >= 0 ? 'up' : 'dn'}">${d.so - d.tgt >= 0 ? '+' : ''}${fmt((d.so - d.tgt) / 1e6, 1)}</td><td class="r">${pill(r, pct(r))}</td><td class="r">${fmt(d.do / 1e6, 1)}</td></tr>`; }).join('');
   const rt = tT > 0 ? tS / tT : 0;
   const tot = `<tr class="tot"><td>Total</td><td class="r">${fmt(tT / 1e6, 1)}</td><td class="r">${fmt(tS / 1e6, 1)}</td><td class="r">${tS - tT >= 0 ? '+' : ''}${fmt((tS - tT) / 1e6, 1)}</td><td class="r">${pill(rt, pct(rt))}</td><td class="r">${fmt(tD / 1e6, 1)}</td></tr>`;
-  return `<div class="stk">` + panel('Sales Order &amp; Delivery harian', 'd.soharian · garis putus = target harian', dailyChart())
-    + ecCard() + caCard()
-    + panel('Tabel harian', 'Juta rupiah · Gap dan Ach dihitung dari Sales Order', `<div class="scroll"><table><tr><th>Tanggal</th><th class="r">Target</th><th class="r">SO</th><th class="r">Gap SO</th><th class="r">Ach SO</th><th class="r">DO</th></tr>${tot}${rows}</table></div>`) + `</div>`;
+  return { tabs: [
+    { id: 'harian', label: 'Harian', html: `<div class="stk">` + panel('Sales Order &amp; Delivery harian', 'd.soharian · garis putus = target harian', dailyChart()) + panel('Tabel harian', 'Juta rupiah · Gap dan Ach dihitung dari Sales Order', `<div class="scroll"><table><tr><th>Tanggal</th><th class="r">Target</th><th class="r">SO</th><th class="r">Gap SO</th><th class="r">Ach SO</th><th class="r">DO</th></tr>${tot}${rows}</table></div>`) + `</div>` },
+    { id: 'proses', label: 'EC & CA', html: `<div class="stk">` + ecCard() + caCard() + `</div>` },
+    { id: 'mingguan', label: 'Mingguan', html: weekTab() }
+  ] };
 }
 
 /* ───────── Halaman 4: Pareto ───────── */
 const K = (r, k) => num(r[k] != null ? r[k] : r[' ' + k]);
 let selPareto = 'Semua';
-function pPareto() {
+function parOutlet() {
   const P = D['d.30pareto']; if (!P) return panel('30 Outlet Pareto', 'd.30pareto', empty(miss('d.30pareto')));
   const names = [...new Set(P.map(r => r.szname))].sort();
   const all = (selPareto === 'Semua' ? P : P.filter(r => r.szname === selPareto)).slice().sort((a, b) => K(b, 'A.MTD') - K(a, 'A.MTD')).slice(0, 30);
@@ -706,8 +746,15 @@ function pPareto() {
     return `<tr><td>${i + 1}</td><td><b>${esc(r['Nama Pelanggan'])}</b><br><span class="note">${selPareto === 'Semua' ? esc(r.szname) + ' · ' : ''}${esc(r.JKS || '-')}</span></td><td class="r"><b>${fmt(K(r, 'A.MTD') / 1e6, 1)}</b></td><td class="r">${fmt(K(r, 'LM') / 1e6, 1)}</td><td class="r">${dlt(lm)}</td><td class="r">${tot > 0 ? pct(cum / tot) : '–'}</td></tr>`; }).join('');
   return `<div class="grid">` + panel('30 Outlet Pareto', 'd.30pareto · diurut penjualan MTD · kolom Kum. = kontribusi kumulatif dari 30 outlet yang tampil',
     `<div class="chips" role="group" aria-label="Filter salesman">${['Semua', ...names].map(n => `<button type="button" data-par="${esc(n)}" aria-pressed="${n === selPareto}" title="${esc(n)}" aria-label="${esc(n)}">${esc(shortNm(n))}</button>`).join('')}</div>` +
-    (all.length ? `<div class="scroll"><table><tr><th>#</th><th>${selPareto === 'Semua' ? 'Nama Outlet' : 'Nama Outlet'}</th><th class="r">MTD</th><th class="r">LM</th><th class="r">vs LM</th><th class="r">Kum.</th></tr>${rows}</table></div>` : empty('Tidak ada outlet untuk filter ini.'))) + `</div>
-  <div class="note" style="margin-top:8px">Pareto SKU depo belum tersedia (membutuhkan query penjualan per SKU; d.skupelanggan berisi unit per pelanggan dan terlalu besar untuk HP).</div>`;
+    (all.length ? `<div class="scroll tall"><table><tr><th>#</th><th>${selPareto === 'Semua' ? 'Nama Outlet' : 'Nama Outlet'}</th><th class="r">MTD</th><th class="r">LM</th><th class="r">vs LM</th><th class="r">Kum.</th></tr>${rows}</table></div>` : empty('Tidak ada outlet untuk filter ini.'))) + `</div>`;
+}
+
+function pPareto() {
+  return { tabs: [
+    { id: 'outlet', label: '30 Outlet', html: parOutlet() },
+    { id: 'principle', label: 'Outlet per Principle', html: parPrin() },
+    { id: 'sku', label: 'SKU', html: parSku() }
+  ] };
 }
 
 /* ───────── Halaman 5: Tindakan ───────── */
@@ -716,20 +763,26 @@ function prioritas(rows) {
   return rows.map(r => ({ r, gap: K(r, 'Gap MTD'), a: K(r, 'A.MTD'), t: K(r, 'T.MTD') })).filter(x => x.t > 0 && x.gap < 0).sort((a, b) => a.gap - b.gap);
 }
 function pTindakan() {
+  let moreOut = '';
   const P = D['d.30pareto'];
   const sales = [...D.sales].sort((a, b) => a.pace - b.pace);
   if (!selSales || !sales.find(s => s.nama === selSales)) selSales = sales[0] && sales[0].nama;
   let h = `<div class="grid g2">`;
   if (P) {
     const pri = prioritas(P).filter(x => selFilter === 'Semua' || (selFilter === 'Belum order' ? x.a === 0 : x.a > 0));
-    const shown = pri.slice(0, 25);
+    const shown = pri.slice(0, showAllOut ? 25 : 10); moreOut = moreBtn(showAllOut, Math.min(pri.length, 25), 'out');
     h += panel('Outlet prioritas', 'Outlet pareto dengan penjualan MTD di bawah rencana (d.30pareto), diurut gap terbesar. “Belum order” = MTD 0',
       `<div class="chips" role="group" aria-label="Filter status">${['Semua', 'Belum order', 'Di bawah rencana'].map(f => `<button type="button" data-fil="${f}" aria-pressed="${f === selFilter}">${f}</button>`).join('')}</div>` +
       (shown.length ? `<div class="scroll"><table><tr><th>Outlet</th><th>Salesman</th><th class="r">Rencana</th><th class="r">MTD</th><th class="r">Gap</th><th>Status</th></tr>` +
         shown.map(x => `<tr><td><b>${esc(x.r['Nama Pelanggan'])}</b></td><td>${esc(x.r.szname)}<br><span class="note">${esc(x.r.JKS || '-')}</span></td><td class="r">${fmt(x.t / 1e6, 1)}</td><td class="r">${fmt(x.a / 1e6, 1)}</td><td class="r dn">${fmt(x.gap / 1e6, 1)}</td><td>${x.a === 0 ? '<span class="pill r">Belum order</span>' : '<span class="pill y">Di bawah rencana</span>'}</td></tr>`).join('') + `</table></div>` + (pri.length > shown.length ? `<div class="note" style="margin-top:6px">Menampilkan ${shown.length} dari ${pri.length}. Gunakan filter untuk mempersempit.</div>` : '') : empty('Tidak ada outlet pada filter ini.')), 'span2');
   } else h += panel('Outlet prioritas', 'd.30pareto', empty(miss('d.30pareto')), 'span2');
-  h += `</div><div style="margin-top:10px">${detail(sales)}</div>`;
-  return h;
+  h += `</div>` + moreOut;
+  const sk = stokInfo();
+  return { tabs: [
+    { id: 'outlet', label: 'Outlet prioritas', html: h },
+    { id: 'salesman', label: 'Detail salesman', html: detail(sales) },
+    { id: 'stok', label: 'Stok & AO', html: stokTab(), badge: sk && sk.kritis ? sk.kritis : null, bt: 'r' }
+  ] };
 }
 function detail(sales) {
   const s = sales.find(x => x.nama === selSales);
@@ -768,33 +821,181 @@ function detail(sales) {
     </div></div>`);
 }
 
+/* ───────── Tab di dalam halaman + halaman baru (Pareto SKU/Outlet per Principle, Channel, Project, Stok & AO, riwayat mingguan) ───────── */
+const SUB = {};
+const PQ = { ringkasan: 'Bagaimana posisi depo saat ini?', diagnosa: 'Di mana dan mengapa gap terjadi?', tren: 'Bagaimana pergerakannya dari waktu ke waktu?', pareto: 'Siapa dan apa yang paling besar?', tindakan: 'Apa yang harus dikerjakan sekarang?' };
+let lastPage = null, refocus = false, selLayer = 1, selSkuLayer = 1, selPP = 'GPPJ', showAllPP = false, showAllSku = false, showAllProj = false, showAllOut = false, selProj = 'ITG Arjuna', showSubCh = false;
+const stTone = s => s === 'KRITIS' ? 'r' : s === 'OVER' ? 'y' : s === 'AMAN' ? 'g' : 'n';
+const stPill = s => `<span class="pill ${stTone(s)}">${esc(s)}</span>`;
+const nmSku = s => { const t = String(s || ''); const i = t.indexOf('-'); return (i >= 0 ? t.slice(i + 1) : t).trim() || t; };
+const moreBtn = (flag, n, key) => n > 10 ? `<button type="button" class="more" data-more="${key}" aria-expanded="${flag}">${flag ? 'Tampilkan 10 teratas' : 'Lihat semua (' + n + ')'}</button>` : '';
+const kp = (lbl, v, tone, sm) => `<div class="panel kpi ${tone}"><div class="lbl">${lbl}</div><div class="val">${v}</div><div class="sm">${sm}</div></div>`;
+
+function stokInfo() {
+  const S = D['d.stok_ao']; if (!S || !S.length) return null;
+  const l1 = S.filter(x => x.layer === 1).sort((a, b) => a.rank - b.rank), l2 = S.filter(x => x.layer === 2).sort((a, b) => a.rank - b.rank);
+  const cnt = k => l1.filter(x => x.status === k).length;
+  return { S, l1, l2, kritis: cnt('KRITIS'), over: cnt('OVER'), aman: cnt('AMAN'), ao: l1.reduce((a, x) => a + num(x.ao_dus), 0), per: S[0].stok_per || null, sisa: num(S[0].sisa_hk) };
+}
+function tabsHTML(page, tabs, cur) {
+  return `<div class="stabs-wrap"><div class="stabs" role="tablist" aria-label="Bagian halaman">${tabs.map(t => `<button type="button" role="tab" id="tab-${page}-${t.id}" aria-selected="${t.id === cur}" aria-controls="tp-${page}" tabindex="${t.id === cur ? 0 : -1}" data-st="${t.id}"><span>${t.label}</span>${t.badge != null ? `<i class="bdg ${t.bt || ''}">${t.badge}</i>` : ''}</button>`).join('')}</div></div>`;
+}
+
+/* ── Tindakan › Stok & AO ── */
+function stokTab() {
+  const s = stokInfo(); if (!s) return panel('Stok & AO', 'd.stok_ao', empty(miss('d.stok_ao')));
+  const per = parseStamp(s.per), lag = per ? Math.round((D.asOf - per) / 864e5) : null, old = lag != null && lag > 3;
+  const rows = selLayer === 1 ? s.l1 : s.l2;
+  const body = rows.map(x => `<tr><td>${x.rank}</td><td><b>${esc(x.sku)}</b><br><span class="note">${esc(String(x.nama || '').trim())}</span></td><td class="r">${fmt(x.stok_dus)}</td><td class="r">${x.doi != null ? fmt(x.doi, 1) : '–'}</td><td>${stPill(x.status)}</td><td class="r">${selLayer === 1 ? (num(x.ao_dus) ? '<b>' + fmt(x.ao_dus) + '</b>' : '–') : (num(x.potensi_ao_dus) && x.status !== 'OVER' ? fmt(x.potensi_ao_dus) : '–')}</td></tr>`).join('');
+  return `<div class="gm" style="margin-bottom:10px">${kp('SKU kritis', s.kritis, s.kritis ? 'r' : 'g', 'stok 0 atau DOI ≤ 3 hari')}${kp('Aman', s.aman, 'g', 'DOI di antara 3 dan ' + fmt(s.sisa) + ' hari')}${kp('Over', s.over, 'y', 'DOI > ' + fmt(s.sisa) + ' hari (sisa HK)')}${kp('Kebutuhan AO', fmt(s.ao) + ' dus', s.ao ? 'r' : 'g', 'hanya SKU kritis, layer 1')}</div>`
+    + panel('Stok &amp; AO · 25 Pareto SKU + cadangan', `Stok BOS.net per ${esc(s.per || '?')} (Gudang Tanjung, tipe JUAL) · d.stok_ao`,
+      (old ? `<div class="banner" role="status">Stok berumur ${lag} hari dari tanggal data penjualan: ekspor ulang laporan Mutasi Produk agar DOI akurat.</div>` : '')
+      + `<div class="chips" role="group" aria-label="Pilih layer">${[[1, 'Layer 1 · 25 Pareto SKU'], [2, 'Layer 2 · cadangan AO']].map(([k, l]) => `<button type="button" data-lay="${k}" aria-pressed="${selLayer === k}">${l}</button>`).join('')}</div>`
+      + `<div class="scroll tall"><table><tr><th>#</th><th>SKU</th><th class="r">Stok (dus)</th><th class="r">DOI (hari)</th><th>Status</th><th class="r">${selLayer === 1 ? 'AO (dus)' : 'Potensi AO'}</th></tr>${body}</table></div>`
+      + `<div class="note" style="margin-top:8px">DOI = stok ÷ pemakaian harian acuan (maks dari L3M, BE, dan MTD per HK). AO hanya untuk SKU KRITIS = sisa BE − stok, dibulatkan ke dus. Layer 2 = cadangan bila layer 1 tidak terpenuhi; “Potensi AO” = ruang tambah sampai BE (SKU OVER tidak dihitung).</div>`);
+}
+
+/* ── Pareto › SKU ── */
+function parSku() {
+  const R = D['d.pareto_sku']; if (!R) return panel('Pareto SKU', 'd.pareto_sku', empty(miss('d.pareto_sku')));
+  const stk = {}; (D['d.stok_ao'] || []).forEach(x => { stk[x.sku] = x; });
+  const all = R.filter(r => r.Layer === selSkuLayer).sort((a, b) => a.Rank - b.Rank);
+  if (!all.length) return panel('Pareto SKU', 'd.pareto_sku', empty('Tidak ada SKU.'));
+  const tl = all.reduce((a, r) => a + num(r.L3M_TD), 0), tm = all.reduce((a, r) => a + num(r.MTD), 0), g = growth(tm, tl);
+  const ofr = all.filter(r => r.OFR2 != null).map(r => num(r.OFR2)), ofrA = ofr.length ? ofr.reduce((a, b) => a + b, 0) / ofr.length : null;
+  const ok = all.filter(r => num(r.L3M_TD) > 0 && num(r.MTD) >= num(r.L3M_TD)).length;
+  const shown = showAllSku ? all : all.slice(0, 10);
+  const row = r => { const s = stk[r.SKU];
+    return `<tr><td>${r.Rank}</td><td><b>${esc(nmSku(r['Nama SKU']))}</b><br><span class="note">${esc(r.SKU)}${String(r.Varian || '').includes('+') ? ' · gabungan varian' : ''}</span></td><td class="r">${fmt(num(r.L3M) / 1e6, 1)}</td><td class="r"><b>${fmt(num(r.MTD) / 1e6, 1)}</b></td><td class="r">${dlt(growth(r.MTD, r.L3M_TD))}</td><td class="r">${r.OFR2 != null ? pct(r.OFR2) : '–'}</td><td>${s ? stPill(s.status) + (s.doi != null ? `<br><span class="note">DOI ${fmt(s.doi, 1)}</span>` : '') : '–'}</td></tr>`; };
+  return `<div class="gm" style="margin-bottom:10px">${kp('MTD vs L3M (periode sama)', dlt(g), g != null && g >= 0 ? 'g' : 'r', `MTD ${jt(tm)} · L3M ${jt(tl)}`)}${kp('OFR rata-rata', ofrA != null ? pct(ofrA) : '–', ofrA != null ? rag(ofrA / 0.9) : 'n', 'Order fulfillment rate')}${kp('SKU ≥ L3M periode sama', ok + ' / ' + all.length, ok / all.length >= D.tg ? 'g' : 'y', 'MTD sudah menyamai L3M')}${kp('Layer', selSkuLayer === 1 ? '25 SKU' : '10 cadangan', 'n', selSkuLayer === 1 ? 'L3M tertinggi' : 'peringkat 26–35')}</div>`
+    + panel('Pareto SKU', 'd.pareto_sku · urut nilai L3M (rata-rata 3 bulan) · juta rupiah · vs L3M membandingkan MTD dengan L3M periode tanggal yang sama · produk delist dikeluarkan',
+      `<div class="chips" role="group" aria-label="Pilih layer">${[[1, 'Layer 1 · 25 SKU'], [2, 'Layer 2 · 10 cadangan']].map(([k, l]) => `<button type="button" data-skul="${k}" aria-pressed="${selSkuLayer === k}">${l}</button>`).join('')}</div>`
+      + `<div class="scroll"><table><tr><th>#</th><th>SKU</th><th class="r">L3M</th><th class="r">MTD</th><th class="r">vs L3M</th><th class="r">OFR</th><th>Stok</th></tr>${shown.map(row).join('')}</table></div>` + moreBtn(showAllSku, all.length, 'sku'));
+}
+
+/* ── Pareto › Outlet per Principle ── */
+function parPrin() {
+  const R = D['d.pareto_outlet']; if (!R) return panel('Pareto outlet per principle', 'd.pareto_outlet', empty(miss('d.pareto_outlet')));
+  const P = ['GPPJ', 'GEN', 'GBS', 'MBR'].filter(p => R.some(r => r.Principle === p)); if (!P.length) return empty('Tidak ada data.');
+  if (!P.includes(selPP)) selPP = P[0];
+  const rows = R.filter(r => r.Principle === selPP).sort((a, b) => a.Rank - b.Rank);
+  const tm = rows.reduce((a, r) => a + num(r.MTD), 0), tl = rows.reduce((a, r) => a + num(r.L3M_TD), 0), g = growth(tm, tl);
+  const nb = rows.filter(r => !num(r.MTD)).length, ok = rows.filter(r => num(r.L3M_TD) > 0 && num(r.MTD) >= num(r.L3M_TD)).length;
+  const shown = showAllPP ? rows : rows.slice(0, 10);
+  const st = r => !num(r.MTD) ? '<span class="pill r">Belum order</span>' : (num(r.L3M_TD) > 0 && num(r.MTD) >= num(r.L3M_TD) ? '<span class="pill g">≥ L3M</span>' : '<span class="pill y">Di bawah L3M</span>');
+  const row = r => `<tr><td>${r.Rank}</td><td><b>${esc(String(r['Nama Pelanggan'] || r.id_pelanggan).trim())}</b><br><span class="note">${esc(r.Salesman || '-')}</span></td><td class="r">${fmt(num(r.L3M) / 1e6, 1)}</td><td class="r"><b>${fmt(num(r.MTD) / 1e6, 1)}</b></td><td class="r">${dlt(growth(r.MTD, r.L3M_TD))}</td><td>${st(r)}</td></tr>`;
+  return `<div class="gm" style="margin-bottom:10px">${kp('MTD 25 outlet ' + selPP, jt(tm), g != null && g >= 0 ? 'g' : 'r', 'L3M periode sama ' + jt(tl))}${kp('Vs L3M', dlt(g), g != null && g >= 0 ? 'g' : 'r', 'MTD ÷ L3M periode sama − 1')}${kp('Belum order', nb + ' / ' + rows.length, nb ? 'r' : 'g', 'outlet pareto MTD = 0')}${kp('≥ L3M', ok + ' / ' + rows.length, ok / rows.length >= D.tg ? 'g' : 'y', 'sudah menyamai L3M')}</div>`
+    + panel('25 Outlet Pareto per Principle', 'd.pareto_outlet · 25 outlet L3M tertinggi per principle · juta rupiah',
+      `<div class="chips" role="group" aria-label="Pilih principle">${P.map(p => `<button type="button" data-pp="${p}" aria-pressed="${p === selPP}">${p}</button>`).join('')}</div>`
+      + `<div class="scroll"><table><tr><th>#</th><th>Outlet</th><th class="r">L3M</th><th class="r">MTD</th><th class="r">vs L3M</th><th>Status</th></tr>${shown.map(row).join('')}</table></div>` + moreBtn(showAllPP, rows.length, 'pp'));
+}
+
+/* ── Diagnosa › Channel ── */
+function channelTab() {
+  const C = D['d.weekly_channel']; if (!C) return panel('Channel × minggu', 'd.weekly_channel', empty(miss('d.weekly_channel')));
+  const wk = ['W1', 'W2', 'W3', 'W4', 'W5'].filter(w => C.some(r => num(r['act_' + w]) > 0));
+  const TT = { WHOLESALER: 'Wholesaler', RETAIL: 'Retail' };
+  const nmC = r => { const p = String(r.channel).split(' / '), t = p[p.length - 1]; if (p.length > 1) return '↳ ' + (t === 'SPRBIG' ? 'SPRBIG' : t.charAt(0) + t.slice(1).toLowerCase()); return TT[t] || t; };
+  const cell = (r, w) => { const a = num(r['act_' + w]), p = r['pct_bp_' + w]; return `<td class="r">${a > 0 ? fmt(a / 1e6, 1) : '–'}${p != null ? `<br>${pill(p, pct(p))}` : ''}</td>`; };
+  const nsub = C.filter(r => String(r.channel).includes(' / ')).length;
+  const body = C.filter(r => showSubCh || !String(r.channel).includes(' / ')).map(r => { const sub = String(r.channel).includes(' / '), p = r.pct_bp_mtd, tot = r.channel === 'ALL Channel';
+    return `<tr class="${tot ? 'tot' : ''}${sub ? ' subr' : ''}"><td>${sub ? esc(nmC(r)) : '<b>' + esc(nmC(r)) + '</b>'}</td><td class="r">${r.bp_bulan ? fmt(num(r.bp_bulan) / 1e6, 0) : '–'}</td><td class="r">${fmt(num(r.mtd) / 1e6, 1)}</td><td class="r">${p != null ? pill(p / D.tg, pct(p, 1)) : '–'}</td>${wk.map(w => cell(r, w)).join('')}</tr>`; }).join('');
+  return panel('Channel × minggu', 'd.weekly_channel · juta rupiah · pill MTD = pace (÷ time gone) · pill minggu = % BP minggu (100% / 90%) · sub-channel hanya aktual (BP tidak tersedia)',
+    `<div class="scroll"><table class="ct"><tr><th>Channel</th><th class="r">BP bulan</th><th class="r">MTD</th><th class="r">%BP</th>${wk.map(w => `<th class="r">${w}</th>`).join('')}</tr>${body}</table></div>`
+    + (nsub ? `<button type="button" class="more" data-more="sub" aria-expanded="${showSubCh}">${showSubCh ? 'Sembunyikan sub-channel' : 'Tampilkan sub-channel (' + nsub + ')'}</button>` : '')
+    + `<div class="note" style="margin-top:8px">Outlet JKS dipetakan ke channel lewat master JKS. BP channel = target OLAP per BPC_Channel; BP minggu = BP bulan × bobot minggu (sheet BP_Mingguan, berdasarkan tren 3LM). Selisih kecil dengan tab Weekly lama masih dipantau.</div>`);
+}
+
+/* ── Diagnosa › Project ── */
+function projectTab() {
+  const R = D['d.projprog']; if (!R) return panel('Project', 'd.projprog', empty(miss('d.projprog')));
+  const PJ = ['ITG Arjuna', 'PACE', 'ITG SC'].filter(p => R.some(r => r.Project === p));
+  if (!PJ.includes(selProj)) selProj = PJ[0];
+  const unit = p => (R.find(r => r.Project === p) || {}).Satuan === 'Unit' ? 'dus' : 'jt';
+  const f = (p, v) => unit(p) === 'dus' ? fmt(v) + ' dus' : jt(v);
+  const sum = (p, k) => R.filter(r => r.Project === p).reduce((a, r) => a + num(r[k]), 0);
+  const cards = PJ.map(p => { const a = sum(p, 'A.MTD'), t = sum(p, 'T.MTD'), aq = sum(p, 'A.QRT'), tq = sum(p, 'T.Qrt'), r = t > 0 ? a / t : 0, n = R.filter(x => x.Project === p).length;
+    return `<button type="button" class="panel kpi pjc ${rag(r / D.tg)}" data-proj="${esc(p)}" aria-pressed="${p === selProj}"><div class="lbl">${esc(p)} · ${n} outlet</div><div class="val">${pct(r, 1)}</div><div class="sm">${f(p, a)} / ${f(p, t)}${p !== 'PACE' && tq > 0 ? ` · QRT ${pct(aq / tq, 1)}` : ''}</div></button>`; }).join('');
+  const rows = R.filter(r => r.Project === selProj).map(r => ({ r, gap: num(r.Gap_MTD) })).sort((a, b) => a.gap - b.gap);
+  const u = unit(selProj), v = x => u === 'dus' ? fmt(x) : fmt(num(x) / 1e6, 1);
+  const shown = showAllProj ? rows : rows.slice(0, 10);
+  const row = x => { const r = x.r, a = num(r['A.MTD']), t = num(r['T.MTD']); return `<tr><td><b>${esc(String(r['Nama Pelanggan']).trim())}</b><br><span class="note">${esc(r.Salesman || '-')} · ${esc(r.JKS || '-')}</span></td><td class="r">${v(t)}</td><td class="r">${v(a)}</td><td class="r">${t > 0 ? pill(a / t / D.tg, pct(a / t)) : '–'}</td><td class="r dn">${x.gap < 0 ? '−' + v(Math.abs(x.gap)) : '+' + v(x.gap)}</td><td class="r">${selProj === 'PACE' ? '–' : (num(r.Gap_Qrt) < 0 ? '−' + v(Math.abs(num(r.Gap_Qrt))) : '+' + v(num(r.Gap_Qrt)))}</td></tr>`; };
+  return `<div class="gm" style="margin-bottom:10px;grid-template-columns:repeat(3,1fr)">${cards}</div>`
+    + panel(`${esc(selProj)} · outlet dengan gap terbesar`, `d.projprog · satuan ${u === 'dus' ? 'dus (SalesUnit GBS)' : 'juta rupiah (NetSalesPKD GPPJ+GEN tim Arjuna, ex SEASONAL)'} · pill = capaian ÷ time gone`,
+      `<div class="scroll"><table><tr><th>Outlet</th><th class="r">Target MTD</th><th class="r">Aktual</th><th class="r">Ach</th><th class="r">Gap MTD</th><th class="r">Gap QRT</th></tr>${shown.map(row).join('')}</table></div>` + moreBtn(showAllProj, rows.length, 'proj'));
+}
+
+/* ── Tren › Mingguan ── */
+function histChart() {
+  const T = (D['d.trendweek'] || []).filter(r => r.tipe === 'aktual'); if (!T.length) return empty(miss('d.trendweek'));
+  const months = [...new Set(T.map(r => r.bulan))], cur = months[months.length - 1], bars = [];
+  months.forEach(m => T.filter(r => r.bulan === m).forEach(r => bars.push({ m, w: r.week, v: num(r.net), hk: r.hk, lb: r.label })));
+  const wd = 760, ht = 250, pl = 40, pb = 46, pt = 22, max = Math.max(...bars.map(b => b.v)) * 1.12 || 1, n = bars.length, bw = (wd - pl - 6) / n, y = v => pt + (ht - pt - pb) * (1 - v / max), step = niceStep(max);
+  let g = `<svg viewBox="0 0 ${wd} ${ht}" width="100%" role="img" aria-label="Penjualan per minggu, 5 bulan">`;
+  for (let v = 0; v <= max; v += step) g += `<line x1="${pl}" x2="${wd}" y1="${y(v)}" y2="${y(v)}" stroke="#e5e9ee"/><text x="${pl - 4}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#566577">${fmt(v / 1e6)}</text>`;
+  bars.forEach((b, i) => { const bww = bw * 0.7, x0 = pl + i * bw + (bw - bww) / 2, c = b.m === cur ? '#FF9800' : (b.m === months[0] ? '#9fb8a9' : '#1E6B45');
+    g += `<g><title>${esc(b.lb)} ${b.w} · ${b.hk} HK · ${fmt(b.v / 1e6)} jt</title><rect x="${x0}" y="${y(b.v)}" width="${bww}" height="${Math.max(y(0) - y(b.v), 1)}" rx="3" fill="${c}"/><text x="${x0 + bww / 2}" y="${y(b.v) - 4}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#16233F">${fmt(b.v / 1e6)}</text><text x="${x0 + bww / 2}" y="${ht - pb + 13}" text-anchor="middle" font-size="9.5" fill="#566577">${b.w}</text></g>`; });
+  let i0 = 0; months.forEach(m => { const k = bars.filter(b => b.m === m).length, x1 = pl + i0 * bw, x2 = pl + (i0 + k) * bw; g += `<text x="${(x1 + x2) / 2}" y="${ht - 8}" text-anchor="middle" font-size="11" font-weight="700" fill="#16233F">${esc(bars.find(b => b.m === m).lb)}</text>`; if (i0) g += `<line x1="${x1}" x2="${x1}" y1="${pt}" y2="${ht - pb + 18}" stroke="#e5e9ee" stroke-dasharray="3 3"/>`; i0 += k; });
+  return g + `</svg><div class="legend"><span><i style="background:#9fb8a9"></i>Bulan sama tahun lalu</span><span><i style="background:#1E6B45"></i>3 bulan terakhir</span><span><i style="background:#FF9800"></i>Bulan berjalan</span></div>`;
+}
+function bpWeekTable() {
+  const T = D['d.trendweek']; if (!T) return empty(miss('d.trendweek'));
+  const bp = T.filter(r => r.tipe === 'bp'), ak = T.filter(r => r.tipe === 'aktual' && bp.length && r.bulan === bp[0].bulan);
+  if (!bp.length) return empty('BP mingguan belum tersedia.');
+  const rows = bp.map(b => { const a = (ak.find(x => x.week === b.week) || {}), av = num(a.net), r = num(b.bp) > 0 ? av / num(b.bp) : null, part = a.net != null && num(a.hk) < num(b.hk);
+    return `<tr><td><b>${b.week}</b><br><span class="note">${String(b.from).slice(8)}–${String(b.to).slice(8)} ${BLN[+String(b.to).slice(5, 7) - 1]}</span></td><td class="r">${b.hk}</td><td class="r">${pct(b.bobot, 1)}</td><td class="r">${fmt(num(b.bp) / 1e6, 0)}</td><td class="r">${a.net != null ? fmt(av / 1e6, 0) : '–'}</td><td class="r">${r != null && a.net != null ? (part ? '<span class="note">berjalan</span> ' : '') + pill(r, pct(r)) : '–'}</td></tr>`; }).join('');
+  return `<div class="scroll"><table><tr><th>Minggu</th><th class="r">HK</th><th class="r">Bobot</th><th class="r">BP (jt)</th><th class="r">Aktual (jt)</th><th class="r">% BP</th></tr>${rows}</table></div><div class="note" style="margin-top:8px">Bobot minggu dari pola 3LM (80% pola harian 3 bulan + 20% rata per HK, bulan khusus dicampur tahun lalu); bisa disesuaikan di sheet BP_Mingguan.</div>`;
+}
+function weekTab() {
+  return `<div class="grid g2">` + panel('Tren mingguan', 'Sales Order vs target mingguan (d.soharian) · ketuk batang untuk rincian', weekly()) + panel('BP per minggu', 'd.trendweek · BP bulan dibagi menurut tren 3LM, bukan rata per HK', bpWeekTable()) + `</div>`
+    + `<div style="margin-top:10px">` + panel('Riwayat mingguan 5 bulan', 'd.trendweek · penjualan ALL GROUP ex SEASONAL per minggu (juta rupiah); minggu pertama dan terakhir bulan bisa pendek', histChart()) + `</div>`;
+}
+
 /* ───────── Router + render ───────── */
 const ROUTES = { ringkasan: pRingkasan, diagnosa: pDiagnosa, tren: pTren, pareto: pPareto, tindakan: pTindakan };
-function curPage() { const h = location.hash.replace('#', ''); return ROUTES[h] ? h : 'ringkasan'; }
+function hashParts() { const [p, q] = location.hash.replace('#', '').split('/'); return [ROUTES[p] ? p : 'ringkasan', q || null]; }
+function curPage() { return hashParts()[0]; }
 function navHTML(cur, withIcon) {
   return PAGES.map(([k, l, ico]) => `<button type="button" data-p="${k}" ${k === cur ? 'aria-current="page"' : ''}>${withIcon ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ico}"/></svg>` : ''}<span>${l}</span></button>`).join('');
 }
-function bindNav() { document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { location.hash = b.dataset.p; }); }
+function bindNav() { document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { SUB[b.dataset.p] = null; location.hash = b.dataset.p; }); }
 function render() {
   const app = document.getElementById('app'), cur = curPage();
   document.getElementById('tabs').innerHTML = navHTML(cur, false);
   document.getElementById('bnav').innerHTML = navHTML(cur, true);
   bindNav();
   if (!D.ok) return;
-  let body;
+  let body, bar = '';
   try { body = ROUTES[cur](); } catch (e) { console.error(e); body = `<div class="state"><h2>Halaman gagal ditampilkan</h2><p class="note">Format data tidak sesuai harapan: ${esc(e.message)}</p></div>`; }
-  app.innerHTML = header() + body;
+  if (body && typeof body === 'object' && body.tabs) {
+    const T = body.tabs, want = hashParts()[1], t = T.find(x => x.id === want) || T[0];
+    SUB[cur] = t.id; bar = tabsHTML(cur, T, t.id);
+    body = `<div class="tp" role="tabpanel" id="tp-${cur}" aria-labelledby="tab-${cur}-${t.id}" tabindex="0">${t.html}</div>`;
+  }
+  app.innerHTML = header() + `<div class="pq">${PQ[cur] || ''}</div>` + bar + body;
+  const tb = document.querySelector('.top'); if (tb) document.documentElement.style.setProperty('--toph', tb.offsetHeight + 'px');
   initWeekly();
   initTren();
   app.querySelectorAll('.chips').forEach(c => { const a = c.querySelector('[aria-pressed=true]'); if (a) c.scrollLeft = Math.max(0, a.offsetLeft - (c.clientWidth - a.offsetWidth) / 2); });
-  app.querySelectorAll('[data-go]').forEach(a => a.onclick = e => { e.preventDefault(); const t = a.dataset.go && document.getElementById(a.dataset.go); if (t && curPage() === a.dataset.page) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); else location.hash = a.dataset.page; });
+  app.querySelectorAll('[data-go]').forEach(a => a.onclick = e => { e.preventDefault(); const MAP = { 'sec-principle': 'ringkasan/principle', 'sec-produktivitas': 'ringkasan/proses' }; location.hash = MAP[a.dataset.go] || (a.dataset.page === 'diagnosa' ? 'diagnosa/tim' : a.dataset.page); });
+  app.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { refocus = true; location.hash = cur + '/' + b.dataset.st; });
+  app.querySelectorAll('.stabs').forEach(tl => tl.addEventListener('keydown', e => { const bt = [...tl.querySelectorAll('[role=tab]')], i = bt.indexOf(document.activeElement); let j = null;
+    if (e.key === 'ArrowRight') j = (i + 1) % bt.length; else if (e.key === 'ArrowLeft') j = (i - 1 + bt.length) % bt.length; else if (e.key === 'Home') j = 0; else if (e.key === 'End') j = bt.length - 1;
+    if (j != null) { e.preventDefault(); refocus = true; bt[j].click(); } }));
+  const selTab = app.querySelector('[role=tab][aria-selected=true]');
+  if (selTab) { if (refocus) selTab.focus({ preventScroll: true }); selTab.scrollIntoView({ inline: 'center', block: 'nearest' }); } refocus = false;
+  app.querySelectorAll('[data-lay]').forEach(b => b.onclick = () => { selLayer = +b.dataset.lay; render(); });
+  app.querySelectorAll('[data-skul]').forEach(b => b.onclick = () => { selSkuLayer = +b.dataset.skul; showAllSku = false; render(); });
+  app.querySelectorAll('[data-pp]').forEach(b => b.onclick = () => { selPP = b.dataset.pp; showAllPP = false; render(); });
+  app.querySelectorAll('[data-proj]').forEach(b => b.onclick = () => { selProj = b.dataset.proj; showAllProj = false; render(); });
+  app.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { const k = b.dataset.more; if (k === 'sku') showAllSku = !showAllSku; else if (k === 'pp') showAllPP = !showAllPP; else if (k === 'out') showAllOut = !showAllOut; else if (k === 'proj') showAllProj = !showAllProj; else if (k === 'sub') showSubCh = !showSubCh; render(); });
   app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { showAllCat = !showAllCat; render(); });
   app.querySelectorAll('[data-par]').forEach(b => b.onclick = () => { selPareto = b.dataset.par; render(); });
   app.querySelectorAll('[data-fil]').forEach(b => b.onclick = () => { selFilter = b.dataset.fil; render(); });
   app.querySelectorAll('[data-sel2]').forEach(b => b.onclick = () => { selSales = b.dataset.sel2; render(); });
-  app.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { selSales = b.dataset.sel; location.hash = 'tindakan'; });
+  app.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { selSales = b.dataset.sel; location.hash = 'tindakan/salesman'; });
 }
-window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { const p = curPage(); render(); if (p !== lastPage) window.scrollTo(0, 0); lastPage = p; });
 
 function showLoading() {
   document.getElementById('app').innerHTML = `<div class="hdr"><h1>Memuat data…</h1><div class="sub">Mengambil data depo dari server</div></div><div class="grid">${'<div class="sk"></div>'.repeat(4)}</div>`;
@@ -808,7 +1009,7 @@ async function start() {
   showLoading();
   try { await loadAll(); render(); } catch (e) { console.error(e); showError(e); }
 }
-render(); start();
+lastPage = curPage(); render(); start();
 </script>
 </body>
 </html>
