@@ -432,7 +432,7 @@ function derive() {
   D.total = dash.find(r => r.LOB === 'TOTAL') || null;
   D.lobs = dash.filter(r => !['TOTAL', 'ALL GROUP', 'ALL Non GROUP'].includes(r.LOB));
   D.sales = (D['d.performance'] || []).filter(s => !/coordinator/i.test(s['Tipe Salesman'] || '')).map(s => ({
-    nama: s.szname, tim: teamOf(s['Tipe Salesman']), tipe: s['Tipe Salesman'], target: num(s.Target), akt: num(s.Actual),
+    nama: s.szname, id: s.szEmployeeId, tim: teamOf(s['Tipe Salesman']), tipe: s['Tipe Salesman'], target: num(s.Target), akt: num(s.Actual),
     ach: num(s.Ach), pace: num(s.Ach) / (D.tg || 1), gsC: s['Customer GS'], gsN: s['Green Store'], gsP: s['GS %']
   }));
   D.gsDepo = (D['d.performance'] || []).find(s => /coordinator/i.test(s['Tipe Salesman'] || '') && s['Customer GS'] != null) || null;
@@ -799,7 +799,7 @@ function bbTab() {
   const trs = B.blok.filter(b => b.rows.length).map(b => b.rows.map((r, i) => `<tr><td>${i === 0 ? `<b>${esc(b.code)}. ${esc(b.name)}</b>` : ''}</td><td>${esc(r.label)}</td><td class="r">${fmt(num(r.l3m) / 1e6, 1)}</td><td class="r">${fmt(num(r.be) / 1e6, 1)}</td><td class="r">${fmt(num(r.mtd) / 1e6, 1)}</td><td class="r">${pill(r.pace, pct(r.pct, 1))}</td><td class="r ${num(r.mtd) < num(r.be) ? 'dn' : ''}">${fmt((num(r.mtd) - num(r.be)) / 1e6, 0)}</td></tr>`).join('')).join('');
   const tuas = B.tuas.map(t => `<tr><td><b>${t.no}. ${esc(t.nama)}</b></td><td>${esc(t.isi)}</td><td class="r"><b>${t.potensi != null ? jt(t.potensi) : (t.syarat ? 'syarat' : t.peta ? 'peta' : '—')}</b></td><td class="r">${t.potensi != null && sisa > 0 ? pct(t.potensi / sisa) : '—'}</td><td>${esc(t.waktu)}</td></tr>`).join('')
     + `<tr><td><b>Total tuas 3+4+5</b></td><td class="note">Dihitung sekali per outlet</td><td class="r"><b>${jt(B.total_tuas)}</b></td><td class="r"><b>${pct(cov)}</b></td><td>${left > 0 ? `<span class="dn">Sisa ${jt(left)}</span>` : 'Cukup'}</td></tr>`;
-  const sl = B.salesman.slice(0, 10).map(x => `<tr><td>${esc(x.nama)}</td><td class="r">${fmt(num(x.pasif) / 1e6, 1)}</td><td class="r">${fmt(num(x.pareto) / 1e6, 1)}</td><td class="r">${fmt(num(x.project) / 1e6, 1)}</td><td class="r"><b>${fmt((num(x.pasif) + num(x.pareto) + num(x.project)) / 1e6, 1)}</b></td></tr>`).join('');
+  const sl = B.salesman.filter(x => !/^tanpa /i.test(x.nama)).slice(0, 10).map(x => `<tr><td>${esc(x.nama)}</td><td class="r">${fmt(num(x.pasif) / 1e6, 1)}</td><td class="r">${fmt(num(x.pareto) / 1e6, 1)}</td><td class="r">${fmt(num(x.project) / 1e6, 1)}</td><td class="r"><b>${fmt((num(x.pasif) + num(x.pareto) + num(x.project)) / 1e6, 1)}</b></td></tr>`).join('');
   const ps = B.pasif_top.slice(0, 10).map(x => `<tr><td><b>${esc(x.nama)}</b></td><td>${esc(x.salesman)}</td><td class="r">${fmt(num(x.potensi) / 1e6, 1)}</td></tr>`).join('');
   return head + `<div class="cols" style="margin-bottom:10px">${bl}</div><div class="grid g2">`
     + panel('Tuas penutup gap BE', 'Potensi = batas atas bila outlet kembali ke level L3M, bukan prediksi · waktu = usulan draf · juta rupiah',
@@ -812,27 +812,29 @@ function bbTab() {
         `<div class="scroll"><table><tr><th>Outlet</th><th>Salesman</th><th class="r">Potensi</th></tr>${ps}</table></div>`)
     + `</div>`;
 }
+/* cocokkan baris data ke salesman: szEmployeeId (pasti) bila ada di kedua sisi, selain itu nama tanpa beda huruf besar/kecil (mis. d.pcacec menulis IKHSAN) */
+const sameSal = (r, s) => (r.szEmployeeId != null && s.id != null) ? String(r.szEmployeeId) === String(s.id) : String(r.szname || '').trim().toLowerCase() === String(s.nama || '').trim().toLowerCase();
 function detail(sales) {
   const s = sales.find(x => x.nama === selSales);
   if (!s) return panel('Detail per salesman', 'd.performance', empty('Tidak ada salesman.'));
   const need = D.hk && D.hk.sisa > 0 ? (s.target - s.akt) / D.hk.sisa : null, rr = D.hk && D.hk.jalan > 0 ? s.akt / D.hk.jalan : null;
-  const lob = (D['d.salesmanlob'] || []).filter(r => r.szname === s.nama && !['TOTAL', 'GPPJ & GEN', 'GBS & OTHERS'].includes(r.LOB) && num(r.Target) > 0);
+  const lob = (D['d.salesmanlob'] || []).filter(r => sameSal(r, s) && !['TOTAL', 'GPPJ & GEN', 'GBS & OTHERS'].includes(r.LOB) && num(r.Target) > 0);
   const lobH = lob.length ? lob.sort((a, b) => num(a.Ach_TG || a.Ach) - num(b.Ach_TG || b.Ach)).map(r => { const p = num(r.Actual) / num(r.Target) / D.tg; return `<div class="row n3"><div class="nm"><b>${esc(r.LOB)}</b><span>${jt(r.Actual)} / ${jt(r.Target)}</span></div>${bar(p)}<div class="num">${pill(p, pct(p))}</div></div>`; }).join('') : empty(D['d.salesmanlob'] ? 'Tidak ada target LOB untuk salesman ini.' : miss('d.salesmanlob'));
-  const pm = {}; (D['d.tpom'] || []).filter(r => r.szname === s.nama).forEach(r => { (pm[r.SKU] = pm[r.SKU] || { t: 0, a: 0 }); pm[r.SKU].t += num(r['T.POM']); pm[r.SKU].a += num(r['A.POM']); });
+  const pm = {}; (D['d.tpom'] || []).filter(r => sameSal(r, s)).forEach(r => { (pm[r.SKU] = pm[r.SKU] || { t: 0, a: 0 }); pm[r.SKU].t += num(r['T.POM']); pm[r.SKU].a += num(r['A.POM']); });
   const pmH = Object.entries(pm).filter(([, v]) => v.t > 0).map(([k, v]) => { const r = v.a / v.t; return `<div class="row n3"><div class="nm"><b>${esc(k)}</b><span>${fmt(v.a)} / ${fmt(v.t)} outlet</span></div>${bar(r)}<div class="num">${pill(r, pct(r))}</div></div>`; }).join('');
-  const rg = (D['d.rangkul'] || []).find(r => r.szname === s.nama);
+  const rg = (D['d.rangkul'] || []).find(r => sameSal(r, s));
   const rgDepo = (D['d.rangkul'] || []).find(r => r.szname === 'Total Depo');
-  const pc = (D['d.pcacec'] || []).filter(r => r.szname === s.nama);
-  const ps = (D['d.prosessalesman'] || []).find(r => r.szname === s.nama);
+  const pc = (D['d.pcacec'] || []).filter(r => sameSal(r, s));
+  const ps = (D['d.prosessalesman'] || []).find(r => sameSal(r, s));
   const pbx = (lbl, v, r, txt) => `<div class="pbox"><div class="l">${lbl}</div><div class="r"><span class="v">${v}</span>${r != null ? pill(r, txt) : '<span></span>'}</div></div>`;
   const kp = (lbl, k, d = 1) => { const a = ps['A.' + k], t = ps['T.' + k], r = t > 0 && a != null ? num(a) / num(t) : null; return pbx(`${lbl}${t > 0 ? ` <span class="t">(T=${fmt(t, d)})</span>` : ''}`, a != null ? fmt(a, d) : '–', r, r != null ? pct(r) : ''); };
-  const jksN = (D['d.jks'] || []).filter(r => r.szname === s.nama).reduce((a, r) => a + num(r['CR JKS']), 0);
-  const cpS = (D['d.caprod'] || []).find(r => r.szname === s.nama);
+  const jksN = (D['d.jks'] || []).filter(r => sameSal(r, s)).reduce((a, r) => a + num(r['CR JKS']), 0);
+  const cpS = (D['d.caprod'] || []).find(r => sameSal(r, s));
   const cpBox = cpS && num(cpS['CR JKS']) > 0 ? pbx(`CA Prod <span class="t">(JKS=${fmt(cpS['CR JKS'])})</span>`, fmt(cpS['CA Prod']), num(cpS['CA Prod']) / num(cpS['CR JKS']), pct(num(cpS['CA Prod']) / num(cpS['CR JKS']))) : '';
   const caBox = (ps && ps['A.CA'] != null) ? pbx(`CA MTD${jksN > 0 ? ` <span class="t">(JKS=${fmt(jksN)})</span>` : ''}`, fmt(ps['A.CA']), jksN > 0 ? num(ps['A.CA']) / jksN : null, jksN > 0 ? pct(num(ps['A.CA']) / jksN) : '') : pbx('CA MTD', '–', null, '');
   const procHtml = ps ? `<div class="pgrid">${kp('PC', 'PC')}${kp('AC', 'AC')}${kp('EC', 'EC')}${kp('ET', 'ET')}${kp('Avg SKU', 'AvgSKU')}${caBox}${cpBox}</div>` : null;
   const avg = k => pc.length ? pc.reduce((a, r) => a + num(r[k]), 0) / pc.length : null;
-  const mine = prioritas(D['d.30pareto'] || []).filter(x => x.r.szname === s.nama).slice(0, 6);
+  const mine = prioritas(D['d.30pareto'] || []).filter(x => sameSal(x.r, s)).slice(0, 6);
   return panel('Detail per salesman', 'd.performance · d.salesmanlob · d.tpom · d.rangkul · d.pcacec · d.30pareto',
     `<div class="chips" role="group" aria-label="Pilih salesman">${sales.map(x => `<button type="button" data-sel2="${esc(x.nama)}" aria-pressed="${x.nama === selSales}" title="${esc(x.nama)}" aria-label="${esc(x.nama)}">${esc(shortNm(x.nama))}</button>`).join('')}</div>
     <div class="grid g2"><div>

@@ -997,6 +997,18 @@
         async function loadLastUpdateInfo() {
             try {
                 document.getElementById('lastUpdateTime').textContent = 'Loading...';
+                // Tanggal data terakhir (closing) dari data/last_data.json (hanya tanggal; ditulis write_last_data.py)
+                try {
+                    const lr = await fetch('data/last_data.json?t=' + Date.now(), { cache: 'no-store' });
+                    if (lr.ok) {
+                        const t = new Date((await lr.json()).tgl + 'T00:00:00');
+                        if (!isNaN(t)) {
+                            const bl = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+                            document.getElementById('lastUpdateTime').textContent = `${String(t.getDate()).padStart(2,'0')} ${bl[t.getMonth()]} ${t.getFullYear()}`;
+                            return;
+                        }
+                    }
+                } catch (e) { /* lanjut ke cadangan */ }
                 const resp = await fetch(`${WORKER_URL}/data/d.soharian`, {
                     headers: cfToken ? { 'Authorization': `Bearer ${cfToken}` } : {}
                 });
