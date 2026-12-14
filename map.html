@@ -294,7 +294,7 @@ const WORKER_URL = 'https://depo-tanjung-api.kisman-pidu.workers.dev';
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod','d.typecat'];
 const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod','d.typecat'];
-const NEWNS = ['d.pareto_outlet','d.pareto_sku','d.projprog','d.weekly_channel','d.stok_ao','d.trendweek'];
+const NEWNS = ['d.pareto_outlet','d.pareto_sku','d.projprog','d.weekly_channel','d.stok_ao','d.trendweek','d.building_block'];
 NS.push(...NEWNS); OLAP_NS.push(...NEWNS);
 const PAGES = [
   ['ringkasan','Ringkasan','M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
@@ -781,8 +781,36 @@ function pTindakan() {
   return { tabs: [
     { id: 'outlet', label: 'Outlet prioritas', html: h },
     { id: 'salesman', label: 'Detail salesman', html: detail(sales) },
+    { id: 'bb', label: 'Building Block', html: bbTab() },
     { id: 'stok', label: 'Stok & AO', html: stokTab(), badge: sk && sk.kritis ? sk.kritis : null, bt: 'r' }
   ] };
+}
+/* ── Tindakan › Building Block: peta TYPE per blok + tuas penutup gap BE (d.building_block, dihitung building_block.py) ── */
+function bbTab() {
+  const B = (D['d.building_block'] || [])[0];
+  if (!B) return panel('Building Block', 'd.building_block', empty(miss('d.building_block')));
+  const sisa = num(B.sisa_be), need = num(B.need_hk), run = num(B.run_hk), cov = num(B.cakupan), left = Math.max(0, sisa - num(B.total_tuas));
+  const kp = (lbl, val, sm, cls = '') => `<div class="panel kpi ${cls}"><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="sm">${sm}</div></div>`;
+  const head = `<div class="cols" style="margin-bottom:10px">`
+    + kp('Sisa BE', jt(sisa), `BE ${jt(B.be_total)} · MTD ${jt(B.mtd)} · ${fmt(B.sisa_hk)} HK tersisa`, rag(run / Math.max(need, 1)))
+    + kp('Kebutuhan per HK', jt(need), `laju sekarang ${jt(run)}/HK · perlu ${fmt(need / Math.max(run, 1), 2)}× laju`, rag(run / Math.max(need, 1)))
+    + kp('Tuas outlet menutup', pct(cov), `${jt(B.total_tuas)} potensi · sisa ${jt(left)} butuh uplift di atas L3M`, cov >= 1 ? 'g' : cov >= 0.5 ? 'y' : 'r') + `</div>`;
+  const bl = B.blok.map(b => `<div class="panel kpi ${rag(b.pace)}"><div class="lbl">${b.code === '-' ? 'Lainnya' : 'Blok ' + esc(b.code)} · ${esc(b.name)}</div><div class="val">${jt(b.mtd)}</div><div class="sm">${pct(b.pct, 1)} dari BE ${jt(b.be)} · gap ${jt(b.gap)} · pace ${pct(b.pace)}</div></div>`).join('');
+  const trs = B.blok.filter(b => b.rows.length).map(b => b.rows.map((r, i) => `<tr><td>${i === 0 ? `<b>${esc(b.code)}. ${esc(b.name)}</b>` : ''}</td><td>${esc(r.label)}</td><td class="r">${fmt(num(r.l3m) / 1e6, 1)}</td><td class="r">${fmt(num(r.be) / 1e6, 1)}</td><td class="r">${fmt(num(r.mtd) / 1e6, 1)}</td><td class="r">${pill(r.pace, pct(r.pct, 1))}</td><td class="r ${num(r.mtd) < num(r.be) ? 'dn' : ''}">${fmt((num(r.mtd) - num(r.be)) / 1e6, 0)}</td></tr>`).join('')).join('');
+  const tuas = B.tuas.map(t => `<tr><td><b>${t.no}. ${esc(t.nama)}</b></td><td>${esc(t.isi)}</td><td class="r"><b>${t.potensi != null ? jt(t.potensi) : (t.syarat ? 'syarat' : t.peta ? 'peta' : '—')}</b></td><td class="r">${t.potensi != null && sisa > 0 ? pct(t.potensi / sisa) : '—'}</td><td>${esc(t.waktu)}</td></tr>`).join('')
+    + `<tr><td><b>Total tuas 3+4+5</b></td><td class="note">Dihitung sekali per outlet</td><td class="r"><b>${jt(B.total_tuas)}</b></td><td class="r"><b>${pct(cov)}</b></td><td>${left > 0 ? `<span class="dn">Sisa ${jt(left)}</span>` : 'Cukup'}</td></tr>`;
+  const sl = B.salesman.slice(0, 10).map(x => `<tr><td>${esc(x.nama)}</td><td class="r">${fmt(num(x.pasif) / 1e6, 1)}</td><td class="r">${fmt(num(x.pareto) / 1e6, 1)}</td><td class="r">${fmt(num(x.project) / 1e6, 1)}</td><td class="r"><b>${fmt((num(x.pasif) + num(x.pareto) + num(x.project)) / 1e6, 1)}</b></td></tr>`).join('');
+  const ps = B.pasif_top.slice(0, 10).map(x => `<tr><td><b>${esc(x.nama)}</b></td><td>${esc(x.salesman)}</td><td class="r">${fmt(num(x.potensi) / 1e6, 1)}</td></tr>`).join('');
+  return head + `<div class="cols" style="margin-bottom:10px">${bl}</div><div class="grid g2">`
+    + panel('Tuas penutup gap BE', 'Potensi = batas atas bila outlet kembali ke level L3M, bukan prediksi · waktu = usulan draf · juta rupiah',
+        `<div class="scroll"><table><tr><th>Tuas</th><th>Isi</th><th class="r">Potensi</th><th class="r">% sisa</th><th>Waktu</th></tr>${tuas}</table></div>`)
+    + panel('Peta TYPE per blok', 'BE per TYPE (delist dilepas) vs MTD · pill = % BE ÷ time gone · juta rupiah',
+        `<div class="scroll"><table><tr><th>Blok</th><th>TYPE</th><th class="r">3LM</th><th class="r">BE</th><th class="r">MTD</th><th class="r">% BE</th><th class="r">Gap</th></tr>${trs}</table></div>`)
+    + panel('Potensi per salesman', 'T3 outlet pasif · T4 Pareto 25+10 · T5 Program/Project · juta rupiah',
+        `<div class="scroll"><table><tr><th>Salesman</th><th class="r">T3</th><th class="r">T4</th><th class="r">T5</th><th class="r">Total</th></tr>${sl}</table></div>`)
+    + panel('Prioritas reaktivasi outlet pasif', 'Potensi terbesar (rata-rata bulanan 3 bulan) · outlet bukan Pareto belum order MTD · juta rupiah',
+        `<div class="scroll"><table><tr><th>Outlet</th><th>Salesman</th><th class="r">Potensi</th></tr>${ps}</table></div>`)
+    + `</div>`;
 }
 function detail(sales) {
   const s = sales.find(x => x.nama === selSales);
