@@ -72,6 +72,7 @@ tr.tot td{font-weight:700;border-top:2px solid var(--line);background:#f7f9fb}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .chips button{border:1px solid var(--line);background:#fff;border-radius:18px;min-height:36px;padding:4px 12px;font-size:13px;cursor:pointer}
 .chips button[aria-pressed=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
+.chips .imgbtn{border-color:var(--brand);color:var(--brand);font-weight:600}.chips .imgbtn:disabled{opacity:.6;cursor:wait}
 .legend{font-size:12px;color:var(--mut)}
 .legend span{margin-right:10px;white-space:nowrap}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
@@ -734,9 +735,44 @@ function pTren() {
   ] };
 }
 
+/* ───────── Simpan gambar daftar per salesman (canvas, tanpa pustaka; dibagikan lewat share sheet bila ada, selain itu diunduh) ───────── */
+const asOfLabel = () => D.asOf ? `${D.asOf.getDate()} ${BULAN[D.asOf.getMonth()]} ${D.asOf.getFullYear()}` : perLabel();
+function listImage(sp) {
+  const W = 1080, pad = 28, rh = 46, hh = 48, top = 118, foot = 64, dpr = 2, inner = W - pad * 2;
+  const H = top + hh + sp.rows.length * rh + foot, c = document.createElement('canvas'); c.width = W * dpr; c.height = H * dpr;
+  const x = c.getContext('2d'); x.scale(dpr, dpr); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+  const brand = (getComputedStyle(document.documentElement).getPropertyValue('--brand') || '').trim() || '#1d6b43', F = 'system-ui,"Segoe UI",Roboto,Arial,sans-serif';
+  x.fillStyle = brand; x.fillRect(0, 0, W, 10);
+  x.fillStyle = '#16222b'; x.font = `700 32px ${F}`; x.textBaseline = 'alphabetic'; x.fillText(sp.title, pad, 56);
+  x.fillStyle = '#5b6770'; x.font = `400 20px ${F}`; x.fillText(sp.sub, pad, 88);
+  const xs = []; let acc = pad; sp.cols.forEach(cl => { xs.push(acc); acc += cl.w * inner; });
+  x.fillStyle = brand; x.fillRect(pad, top, inner, hh);
+  const fit = (t, mw) => { t = String(t ?? ''); if (x.measureText(t).width <= mw) return t; while (t.length > 1 && x.measureText(t + '…').width > mw) t = t.slice(0, -1); return t + '…'; };
+  const put = (t, i, y, al, col, font) => { const cl = sp.cols[i], w = cl.w * inner - 20; x.font = font; x.fillStyle = col; x.textAlign = al === 'r' ? 'right' : 'left'; x.fillText(fit(t, w), al === 'r' ? xs[i] + cl.w * inner - 10 : xs[i] + 10, y); };
+  sp.cols.forEach((cl, i) => put(cl.h, i, top + 31, cl.a, '#fff', `700 18px ${F}`));
+  sp.rows.forEach((r, ri) => { const y = top + hh + ri * rh; if (ri % 2) { x.fillStyle = '#f3f6f4'; x.fillRect(pad, y, inner, rh); }
+    r.forEach((cell, i) => { const t = typeof cell === 'object' && cell ? cell.t : cell, neg = /^[▼−-]/.test(String(t)) || (cell && cell.neg), pos = /^▲|^\+/.test(String(t));
+      put(t, i, y + 30, sp.cols[i].a, neg ? '#b3261e' : pos ? '#1b7a3d' : '#16222b', `${sp.cols[i].b ? 700 : 400} 19px ${F}`); }); });
+  x.strokeStyle = '#d5ddd8'; x.lineWidth = 1; x.strokeRect(pad, top, inner, hh + sp.rows.length * rh);
+  x.textAlign = 'left'; x.fillStyle = '#5b6770'; x.font = `400 16px ${F}`; x.fillText(sp.foot, pad, H - 34); x.fillText('Source Data: Insight Depo SAMOne+', pad, H - 12);
+  return new Promise(res => c.toBlob(b => res(b), 'image/png'));
+}
+async function saveImages(items) {            // items: [{ name, spec }]
+  const files = []; for (const it of items) files.push(new File([await listImage(it.spec)], it.name.replace(/[^\w\-]+/g, '_') + '.png', { type: 'image/png' }));
+  try { if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files, title: items[0].spec.title }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); await new Promise(r => setTimeout(r, 350)); }
+}
+const imgBtn = (key, lbl) => `<button type="button" class="imgbtn" data-img="${key}" title="Simpan sebagai gambar untuk dibagikan">⬇ ${lbl}</button>`;
+
 /* ───────── Halaman 4: Pareto ───────── */
 const K = (r, k) => num(r[k] != null ? r[k] : r[' ' + k]);
-let selPareto = 'Semua';
+let selPareto = 'Semua', selProjSal = 'Semua';
+function parSpec(P, nm) {
+  const all = P.filter(r => r.szname === nm).slice().sort((a, b) => K(b, 'A.MTD') - K(a, 'A.MTD')).slice(0, 30), tot = all.reduce((s, r) => s + K(r, 'A.MTD'), 0); let cum = 0;
+  return { title: `30 Outlet Pareto · ${nm}`, sub: `MTD s.d. ${asOfLabel()} · juta rupiah · urut penjualan MTD`, foot: `Time gone ${pct(D.tg, 0)} · Kum. = kontribusi kumulatif dari ${all.length} outlet`,
+    cols: [{ h: '#', w: 0.06, a: 'l' }, { h: 'Nama Outlet', w: 0.36, a: 'l', b: 1 }, { h: 'JKS', w: 0.14, a: 'l' }, { h: 'MTD', w: 0.12, a: 'r', b: 1 }, { h: 'LM', w: 0.12, a: 'r' }, { h: 'vs LM', w: 0.1, a: 'r' }, { h: 'Kum.', w: 0.1, a: 'r' }],
+    rows: all.map((r, i) => { cum += K(r, 'A.MTD'); const g = growth(K(r, 'A.MTD'), K(r, 'LM')); return [String(i + 1), String(r['Nama Pelanggan']).trim(), r.JKS || '-', fmt(K(r, 'A.MTD') / 1e6, 1), fmt(K(r, 'LM') / 1e6, 1), g == null ? '–' : (g >= 0 ? '▲ ' : '▼ ') + pct(Math.abs(g)), tot ? pct(cum / tot, 0) : '–']; }) };
+}
 function parOutlet() {
   const P = D['d.30pareto']; if (!P) return panel('30 Outlet Pareto', 'd.30pareto', empty(miss('d.30pareto')));
   const names = [...new Set(P.map(r => r.szname))].sort();
@@ -746,6 +782,7 @@ function parOutlet() {
     return `<tr><td>${i + 1}</td><td><b>${esc(r['Nama Pelanggan'])}</b><br><span class="note">${selPareto === 'Semua' ? esc(r.szname) + ' · ' : ''}${esc(r.JKS || '-')}</span></td><td class="r"><b>${fmt(K(r, 'A.MTD') / 1e6, 1)}</b></td><td class="r">${fmt(K(r, 'LM') / 1e6, 1)}</td><td class="r">${dlt(lm)}</td><td class="r">${tot > 0 ? pct(cum / tot) : '–'}</td></tr>`; }).join('');
   return `<div class="grid">` + panel('30 Outlet Pareto', 'd.30pareto · diurut penjualan MTD · kolom Kum. = kontribusi kumulatif dari 30 outlet yang tampil',
     `<div class="chips" role="group" aria-label="Filter salesman">${['Semua', ...names].map(n => `<button type="button" data-par="${esc(n)}" aria-pressed="${n === selPareto}" title="${esc(n)}" aria-label="${esc(n)}">${esc(shortNm(n))}</button>`).join('')}</div>` +
+    `<div class="chips">${imgBtn('par', selPareto === 'Semua' ? 'Simpan gambar semua salesman' : 'Simpan gambar ' + esc(shortNm(selPareto)))}</div>` +
     (all.length ? `<div class="scroll tall"><table><tr><th>#</th><th>${selPareto === 'Semua' ? 'Nama Outlet' : 'Nama Outlet'}</th><th class="r">MTD</th><th class="r">LM</th><th class="r">vs LM</th><th class="r">Kum.</th></tr>${rows}</table></div>` : empty('Tidak ada outlet untuk filter ini.'))) + `</div>`;
 }
 
@@ -936,22 +973,33 @@ function channelTab() {
     + `<div class="note" style="margin-top:8px">Outlet JKS dipetakan ke channel lewat master JKS. BP channel = target OLAP per BPC_Channel; BP minggu = BP bulan × bobot minggu (sheet BP_Mingguan, berdasarkan tren 3LM). Selisih kecil dengan tab Weekly lama masih dipantau.</div>`);
 }
 
+function projSpec(R, proj, nm) {
+  const u = (R.find(r => r.Project === proj) || {}).Satuan === 'Unit' ? 'dus' : 'jt', v = x => u === 'dus' ? fmt(x) : fmt(num(x) / 1e6, 1);
+  const rows = R.filter(r => r.Project === proj && r.Salesman === nm).map(r => ({ r, gap: num(r.Gap_MTD) })).sort((a, b) => a.gap - b.gap);
+  const sg = x => (x < 0 ? '▼ ' : '▲ ') + v(Math.abs(x)); const hasQ = proj !== 'PACE' && !rows.some(x => x.r.Periode === 'Bulanan');
+  return { title: `Program ${proj} · ${nm}`, sub: `MTD s.d. ${asOfLabel()} · satuan ${u === 'dus' ? 'dus' : 'juta rupiah'} · urut gap MTD terbesar`, foot: `Time gone ${pct(D.tg, 0)} · ${rows.length} outlet program`,
+    cols: [{ h: 'Outlet', w: hasQ ? 0.3 : 0.4, a: 'l', b: 1 }, { h: 'JKS', w: hasQ ? 0.12 : 0.13, a: 'l' }, { h: 'Target MTD', w: hasQ ? 0.14 : 0.13, a: 'r' }, { h: 'Aktual', w: hasQ ? 0.1 : 0.11, a: 'r', b: 1 }, { h: 'Ach', w: hasQ ? 0.08 : 0.09, a: 'r' }, { h: 'Gap MTD', w: hasQ ? 0.13 : 0.14, a: 'r' }].concat(hasQ ? [{ h: 'Gap QRT', w: 0.13, a: 'r' }] : []),
+    rows: rows.map(x => { const r = x.r, a = num(r['A.MTD']), t = num(r['T.MTD']); return [String(r['Nama Pelanggan']).trim(), r.JKS || '-', v(t), v(a), t > 0 ? pct(a / t) : '–', sg(x.gap)].concat(hasQ ? [sg(num(r.Gap_Qrt))] : []); }) };
+}
 /* ── Diagnosa › Project ── */
 function projectTab() {
   const R = D['d.projprog']; if (!R) return panel('Project', 'd.projprog', empty(miss('d.projprog')));
-  const PJ = ['ITG Arjuna', 'PACE', 'ITG SC'].filter(p => R.some(r => r.Project === p));
+  const PJ = [...new Set(R.map(r => r.Project))];   // urutan program mengikuti Project_Def (pusat dan Local Activity)
   if (!PJ.includes(selProj)) selProj = PJ[0];
   const unit = p => (R.find(r => r.Project === p) || {}).Satuan === 'Unit' ? 'dus' : 'jt';
   const f = (p, v) => unit(p) === 'dus' ? fmt(v) + ' dus' : jt(v);
   const sum = (p, k) => R.filter(r => r.Project === p).reduce((a, r) => a + num(r[k]), 0);
   const cards = PJ.map(p => { const a = sum(p, 'A.MTD'), t = sum(p, 'T.MTD'), aq = sum(p, 'A.QRT'), tq = sum(p, 'T.Qrt'), r = t > 0 ? a / t : 0, n = R.filter(x => x.Project === p).length;
-    return `<button type="button" class="panel kpi pjc ${rag(r / D.tg)}" data-proj="${esc(p)}" aria-pressed="${p === selProj}"><div class="lbl">${esc(p)} · ${n} outlet</div><div class="val">${pct(r, 1)}</div><div class="sm">${f(p, a)} / ${f(p, t)}${p !== 'PACE' && tq > 0 ? ` · QRT ${pct(aq / tq, 1)}` : ''}</div></button>`; }).join('');
-  const rows = R.filter(r => r.Project === selProj).map(r => ({ r, gap: num(r.Gap_MTD) })).sort((a, b) => a.gap - b.gap);
+    return `<button type="button" class="panel kpi pjc ${rag(r / D.tg)}" data-proj="${esc(p)}" aria-pressed="${p === selProj}"><div class="lbl">${esc(p)} · ${n} outlet</div><div class="val">${pct(r, 1)}</div><div class="sm">${f(p, a)} / ${f(p, t)}${p !== 'PACE' && tq > 0 ? ` · QRT ${pct(aq / tq, 1)}` : ''}${(R.find(x => x.Project === p) || {}).Jenis === 'Local Activity' ? ' · Local' : ''}</div></button>`; }).join('');
+  const psals = [...new Set(R.filter(r => r.Project === selProj).map(r => r.Salesman).filter(Boolean))].sort();
+  if (selProjSal !== 'Semua' && !psals.includes(selProjSal)) selProjSal = 'Semua';
+  const rows = R.filter(r => r.Project === selProj && (selProjSal === 'Semua' || r.Salesman === selProjSal)).map(r => ({ r, gap: num(r.Gap_MTD) })).sort((a, b) => a.gap - b.gap);
   const u = unit(selProj), v = x => u === 'dus' ? fmt(x) : fmt(num(x) / 1e6, 1);
   const shown = showAllProj ? rows : rows.slice(0, 10);
-  const row = x => { const r = x.r, a = num(r['A.MTD']), t = num(r['T.MTD']); return `<tr><td><b>${esc(String(r['Nama Pelanggan']).trim())}</b><br><span class="note">${esc(r.Salesman || '-')} · ${esc(r.JKS || '-')}</span></td><td class="r">${v(t)}</td><td class="r">${v(a)}</td><td class="r">${t > 0 ? pill(a / t / D.tg, pct(a / t)) : '–'}</td><td class="r dn">${x.gap < 0 ? '−' + v(Math.abs(x.gap)) : '+' + v(x.gap)}</td><td class="r">${selProj === 'PACE' ? '–' : (num(r.Gap_Qrt) < 0 ? '−' + v(Math.abs(num(r.Gap_Qrt))) : '+' + v(num(r.Gap_Qrt)))}</td></tr>`; };
-  return `<div class="gm" style="margin-bottom:10px;grid-template-columns:repeat(3,1fr)">${cards}</div>`
-    + panel(`${esc(selProj)} · outlet dengan gap terbesar`, `d.projprog · satuan ${u === 'dus' ? 'dus (SalesUnit GBS)' : 'juta rupiah (NetSalesPKD GPPJ+GEN tim Arjuna, ex SEASONAL)'} · pill = capaian ÷ time gone`,
+  const row = x => { const r = x.r, a = num(r['A.MTD']), t = num(r['T.MTD']); return `<tr><td><b>${esc(String(r['Nama Pelanggan']).trim())}</b><br><span class="note">${esc(r.Salesman || '-')} · ${esc(r.JKS || '-')}</span></td><td class="r">${v(t)}</td><td class="r">${v(a)}</td><td class="r">${t > 0 ? pill(a / t / D.tg, pct(a / t)) : '–'}</td><td class="r dn">${x.gap < 0 ? '−' + v(Math.abs(x.gap)) : '+' + v(x.gap)}</td><td class="r">${(selProj === 'PACE' || r.Periode === 'Bulanan') ? '–' : (num(r.Gap_Qrt) < 0 ? '−' + v(Math.abs(num(r.Gap_Qrt))) : '+' + v(num(r.Gap_Qrt)))}</td></tr>`; };
+  return `<div class="gm" style="margin-bottom:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">${cards}</div>`
+    + panel(`${esc(selProj)} · outlet dengan gap terbesar`, `d.projprog · satuan ${u === 'dus' ? 'dus (SalesUnit)' : 'juta rupiah (NetSalesPKD, ex SEASONAL)'} · pill = capaian ÷ time gone`,
+      `<div class="chips" role="group" aria-label="Filter salesman">${['Semua', ...psals].map(n => `<button type="button" data-psal="${esc(n)}" aria-pressed="${n === selProjSal}" title="${esc(n)}" aria-label="${esc(n)}">${esc(shortNm(n))}</button>`).join('')}</div><div class="chips">${imgBtn('proj', selProjSal === 'Semua' ? 'Simpan gambar semua salesman' : 'Simpan gambar ' + esc(shortNm(selProjSal)))}</div>` +
       `<div class="scroll"><table><tr><th>Outlet</th><th class="r">Target MTD</th><th class="r">Aktual</th><th class="r">Ach</th><th class="r">Gap MTD</th><th class="r">Gap QRT</th></tr>${shown.map(row).join('')}</table></div>` + moreBtn(showAllProj, rows.length, 'proj'));
 }
 
@@ -1021,6 +1069,14 @@ function render() {
   app.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { const k = b.dataset.more; if (k === 'sku') showAllSku = !showAllSku; else if (k === 'pp') showAllPP = !showAllPP; else if (k === 'out') showAllOut = !showAllOut; else if (k === 'proj') showAllProj = !showAllProj; else if (k === 'sub') showSubCh = !showSubCh; render(); });
   app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { showAllCat = !showAllCat; render(); });
   app.querySelectorAll('[data-par]').forEach(b => b.onclick = () => { selPareto = b.dataset.par; render(); });
+  app.querySelectorAll('[data-psal]').forEach(b => b.onclick = () => { selProjSal = b.dataset.psal; showAllProj = false; render(); });
+  app.querySelectorAll('[data-img]').forEach(b => b.onclick = async () => {
+    const orig = b.innerHTML; b.disabled = true; b.textContent = 'Membuat gambar…';
+    try {
+      if (b.dataset.img === 'par') { const P = D['d.30pareto'] || [], nms = selPareto === 'Semua' ? [...new Set(P.map(r => r.szname))].sort() : [selPareto]; await saveImages(nms.map(n => ({ name: 'Pareto30_' + n, spec: parSpec(P, n) }))); }
+      else { const R = D['d.projprog'] || [], nms = selProjSal === 'Semua' ? [...new Set(R.filter(r => r.Project === selProj).map(r => r.Salesman).filter(Boolean))].sort() : [selProjSal]; await saveImages(nms.map(n => ({ name: selProj + '_' + n, spec: projSpec(R, selProj, n) }))); }
+    } finally { b.disabled = false; b.innerHTML = orig; }
+  });
   app.querySelectorAll('[data-fil]').forEach(b => b.onclick = () => { selFilter = b.dataset.fil; render(); });
   app.querySelectorAll('[data-sel2]').forEach(b => b.onclick = () => { selSales = b.dataset.sel2; render(); });
   app.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { selSales = b.dataset.sel; location.hash = 'tindakan/salesman'; });
