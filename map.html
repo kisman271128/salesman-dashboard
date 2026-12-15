@@ -68,7 +68,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}
 th{font-weight:600;color:var(--mut);font-size:12px;text-align:left;border-bottom:2px solid var(--line);padding:6px 6px;white-space:nowrap}
 td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
 td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
-.am{color:#9a5b00}.panel .tag:empty{display:none}tr.sum td{background:#e6eee9;font-weight:700}table.tight{font-size:12px}table.tight th,table.tight td{padding:6px 3px}table.tight td.r,table.tight th.r{white-space:nowrap}table.tight .pill{padding:2px 5px;font-size:11px}
+.am{color:#9a5b00}.panel .tag:empty{display:none}tr.sum td{background:#e6eee9;font-weight:700}.star{color:#E39A07;text-shadow:0 0 1px rgba(122,85,0,.65);font-weight:700}table.tight{font-size:12px}table.tight th,table.tight td{padding:6px 3px}table.tight td.r,table.tight th.r{white-space:nowrap}table.tight .pill{padding:2px 5px;font-size:11px}
 tr.tot td{font-weight:700;border-top:2px solid var(--line);background:#f7f9fb}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .chips button{border:1px solid var(--line);background:#fff;border-radius:18px;min-height:36px;padding:4px 12px;font-size:13px;cursor:pointer}
@@ -749,7 +749,9 @@ function listImage(sp) {
   const xs = []; let acc = pad; sp.cols.forEach(cl => { xs.push(acc); acc += cl.w * inner; });
   x.fillStyle = brand; x.fillRect(pad, top, inner, hh);
   const fit = (t, mw) => { t = String(t ?? ''); if (x.measureText(t).width <= mw) return t; while (t.length > 1 && x.measureText(t + '…').width > mw) t = t.slice(0, -1); return t + '…'; };
-  const put = (t, i, y, al, col, font) => { const cl = sp.cols[i], w = cl.w * inner - 20; x.font = font; x.fillStyle = col; x.textAlign = al === 'r' ? 'right' : 'left'; x.fillText(fit(t, w), al === 'r' ? xs[i] + cl.w * inner - 10 : xs[i] + 10, y); };
+  const put = (t, i, y, al, col, font) => { const cl = sp.cols[i], w = cl.w * inner - 20; x.font = font; x.textAlign = al === 'r' ? 'right' : 'left';
+    if (al !== 'r' && String(t).startsWith('★ ')) { const sx = xs[i] + 10, sw = x.measureText('★ ').width; x.textAlign = 'left'; x.lineWidth = 1; x.strokeStyle = '#8a5a00'; x.fillStyle = '#E39A07'; x.strokeText('★', sx, y); x.fillText('★', sx, y); x.fillStyle = col; x.fillText(fit(String(t).slice(2), w - sw), sx + sw, y); return; }
+    x.fillStyle = col; x.fillText(fit(t, w), al === 'r' ? xs[i] + cl.w * inner - 10 : xs[i] + 10, y); };
   sp.cols.forEach((cl, i) => put(cl.h, i, top + 31, cl.a, '#fff', `700 18px ${F}`));
   sp.rows.forEach((r, ri) => { const y = top + hh + ri * rh, isSum = sp.sum && ri === 0; if (isSum) { x.fillStyle = '#dfeae3'; x.fillRect(pad, y, inner, rh); } else if (ri % 2) { x.fillStyle = '#f3f6f4'; x.fillRect(pad, y, inner, rh); }
     r.forEach((cell, i) => { const t = typeof cell === 'object' && cell ? cell.t : cell, neg = /^[▼−-]/.test(String(t)) || (cell && cell.neg), pos = /^▲|^\+/.test(String(t));
@@ -947,10 +949,12 @@ function dapDefaults() {
   if (!dapDay) dapDay = d === 0 ? 'Senin' : HARI[d];
   if (!dapWk) dapWk = Math.ceil(now.getDate() / 7) % 2 === 1 ? '1&3' : '2&4';      // minggu ke-1 dan ke-3 = 1&3; ke-2 dan ke-4 = 2&4
 }
+function dapStar() { const P = D['d.30pareto'] || []; return new Set(P.map(r => r.szEmployeeId + '|' + r.id_pelanggan)); }      // outlet 30 Pareto salesman
 function dapRows(R, day, wk, sal) {
+  const star = dapStar();
   return R.filter(r => String(r.hari).startsWith(day) && (!/[0-9]&[0-9]/.test(r.hari) || String(r.hari).includes(wk)) && (!sal || sal === 'Semua' || r.szname === sal)).map(r => {
     const a = num(r.mtd), t = num(r.tgt_bulan), l = num(r.lm_full), lh = num(r.lm_hk);
-    return { r, c: { a, t, l, lh, gap: a - t, ach: t > 0 ? a / t : null, vs: lh > 0 ? a / lh - 1 : null } };
+    return { r, star: star.has(r.szEmployeeId + '|' + r.id_pelanggan), c: { a, t, l, lh, gap: a - t, ach: t > 0 ? a / t : null, vs: lh > 0 ? a / lh - 1 : null } };
   }).sort((x, y) => x.c.gap - y.c.gap);
 }
 function dapSum(rows) {
@@ -961,9 +965,9 @@ function dapSpec(R, day, wk, nm) {
   const rows = dapRows(R, day, wk, nm), sum = dapSum(rows), dl = v => v == null ? '–' : (v >= 0 ? '▲ ' : '▼ ') + pct(Math.abs(v));
   const cells = c => [c.t > 0 ? (c.gap < 0 ? '▼ ' : '▲ ') + jt1(Math.abs(c.gap)) : '–', jt1(c.a), c.t > 0 ? jt1(c.t) : '–', c.ach == null ? '–' : pct(c.ach), jt1(c.l), dl(c.vs)];
   return { title: `DAP · ${day}${/^(Senin|Selasa|Rabu|Kamis|Jumat|Sabtu)$/.test(day) ? ' (' + wk + ')' : ''} · ${nm}`, sub: `Daily Account Plan · MTD s.d. ${asOfLabel()} · juta rupiah · urut gap terbesar (# = prioritas)`,
-    foot: `Time gone ${pct(D.tg, 0)} · Tgt = target salesman bulan penuh diturunkan ke outlet · Gap = MTD − Tgt · Ach = MTD ÷ Tgt · LM = bulan lalu penuh; vs LM = MTD dibanding LM dengan HK sama`,
+    foot: `Time gone ${pct(D.tg, 0)} · Tgt = target salesman bulan penuh diturunkan ke outlet · Gap = MTD − Tgt · Ach = MTD ÷ Tgt · LM = bulan lalu penuh; vs LM = MTD dibanding LM dengan HK sama · ★ = outlet 30 Pareto`,
     cols: [{ h: '#', w: 0.05, a: 'l' }, { h: 'Nama Outlet', w: 0.37, a: 'l', b: 1 }, { h: 'Gap', w: 0.1, a: 'r' }, { h: 'MTD', w: 0.1, a: 'r', b: 1 }, { h: 'Tgt', w: 0.1, a: 'r' }, { h: 'Ach', w: 0.08, a: 'r', b: 1 }, { h: 'LM', w: 0.1, a: 'r' }, { h: 'vs LM', w: 0.1, a: 'r' }],
-    sum: true, rows: [['', `TOTAL ${rows.length} OUTLET`].concat(cells(sum))].concat(rows.map((x, i) => [String(i + 1), x.r.nama].concat(cells(x.c)))) };
+    sum: true, rows: [['', `TOTAL ${rows.length} OUTLET`].concat(cells(sum))].concat(rows.map((x, i) => [String(i + 1), (x.star ? '★ ' : '') + x.r.nama].concat(cells(x.c)))) };
 }
 function dapTab() {
   const R = D['d.dap']; if (!R || !R.length) return panel('DAP', 'd.dap', empty(miss('d.dap')));
@@ -972,13 +976,13 @@ function dapTab() {
   if (!days.includes(dapDay)) dapDay = 'Senin';
   const rows = dapRows(R, dapDay, dapWk, dapSal), sum = dapSum(rows), dl2 = v => v == null ? '<span class="note">–</span>' : dlt(v);
   const cellH = c => `<td class="r ${c.gap < 0 ? 'dn' : 'up'}">${c.t > 0 ? sgn1(c.gap) : '–'}</td><td class="r"><b>${jt1(c.a)}</b></td><td class="r">${c.t > 0 ? jt1(c.t) : '–'}</td><td class="r">${c.ach == null ? '–' : `<b class="${achCls(c.ach)}">${pct(c.ach)}</b>`}</td><td class="r">${jt1(c.l)}</td><td class="r">${dl2(c.vs)}</td>`;
-  const tr = rows.map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.r.nama)}</b><br><span class="note">${dapSal === 'Semua' ? esc(x.r.szname) + ' · ' : ''}${esc(x.r.hari)}${x.r.cc1 ? ' · ' + esc(x.r.cc1) : ''}</span></td>${cellH(x.c)}</tr>`).join('');
+  const tr = rows.map((x, i) => `<tr><td>${i + 1}</td><td><b>${x.star ? '<span class="star" title="Outlet 30 Pareto">★</span> ' : ''}${esc(x.r.nama)}</b><br><span class="note">${dapSal === 'Semua' ? esc(x.r.szname) + ' · ' : ''}${esc(x.r.hari)}${x.r.cc1 ? ' · ' + esc(x.r.cc1) : ''}</span></td>${cellH(x.c)}</tr>`).join('');
   const sumRow = rows.length ? `<tr class="sum"><td></td><td><b>Total</b></td>${cellH(sum)}</tr>` : '';
   const chips = (arr, attr, sel, lbl = x => x) => `<div class="chips" role="group">${arr.map(n => `<button type="button" data-${attr}="${esc(n)}" aria-pressed="${n === sel}" title="${esc(n)}">${esc(lbl(n))}</button>`).join('')}</div>`;
   return `<div class="grid">` + panel('DAP · Daily Account Plan', '',
     chips(days, 'dapd', dapDay) + chips(['1&3', '2&4'], 'dapw', dapWk, w => 'Minggu ' + w) + chips(['Semua', ...names], 'daps', dapSal, shortNm) +
     `<div class="chips">${imgBtn('dap', dapSal === 'Semua' ? 'Simpan gambar semua salesman' : 'Simpan gambar ' + esc(shortNm(dapSal)))}</div>` +
-    (rows.length ? `<div class="scroll tall"><table class="tight"><tr><th>#</th><th>Outlet</th><th class="r">Gap</th><th class="r">MTD</th><th class="r">Tgt</th><th class="r">Ach</th><th class="r">LM</th><th class="r">vs LM</th></tr>${sumRow}${tr}</table></div>` : empty('Tidak ada outlet JKS untuk filter ini.'))) + `</div>`;
+    (rows.length ? `<div class="note" style="margin:2px 0 6px"><span class="star">★</span> = outlet 30 Pareto salesman (${rows.filter(x => x.star).length} dari ${rows.length} outlet)</div><div class="scroll tall"><table class="tight"><tr><th>#</th><th>Outlet</th><th class="r">Gap</th><th class="r">MTD</th><th class="r">Tgt</th><th class="r">Ach</th><th class="r">LM</th><th class="r">vs LM</th></tr>${sumRow}${tr}</table></div>` : empty('Tidak ada outlet JKS untuk filter ini.'))) + `</div>`;
 }
 function detail(sales) {
   const s = sales.find(x => x.nama === selSales);
