@@ -296,7 +296,7 @@ const WORKER_URL = 'https://depo-tanjung-api.kisman-pidu.workers.dev';
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod','d.typecat'];
 const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod','d.typecat'];
-const NEWNS = ['d.pareto_outlet','d.pareto_sku','d.projprog','d.weekly_channel','d.stok_ao','d.trendweek','d.building_block','d.pareto_tgt'];
+const NEWNS = ['d.pareto_outlet','d.pareto_sku','d.projprog','d.weekly_channel','d.stok_ao','d.trendweek','d.building_block','d.pareto_tgt','d.dap'];
 NS.push(...NEWNS); OLAP_NS.push(...NEWNS);
 const PAGES = [
   ['ringkasan','Ringkasan','M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
@@ -844,6 +844,7 @@ function pTindakan() {
   const sk = stokInfo();
   return { tabs: [
     { id: 'outlet', label: 'Outlet prioritas', html: h },
+    { id: 'dap', label: 'DAP', html: dapTab() },
     { id: 'salesman', label: 'Detail salesman', html: detail(sales) },
     { id: 'bb', label: 'Building Block', html: bbTab() },
     { id: 'stok', label: 'Stok & AO', html: stokTab(), badge: sk && sk.kritis ? sk.kritis : null, bt: 'r' }
@@ -937,6 +938,47 @@ function reportImage(sp) {
   });
   x.textAlign = 'left'; x.fillStyle = '#5b6770'; x.font = `400 16px ${F}`; x.fillText('Warna Ach: hijau ≥ time gone, kuning mendekati, merah di bawah', pad, H - 34); x.fillText('Source Data: Insight Depo SAMOne+', pad, H - 12);
   return new Promise(res => c.toBlob(b => res(b), 'image/png'));
+}
+/* ── Tindakan › DAP (Daily Account Plan): outlet JKS pada hari terpilih, urut gap terbesar (d.dap, dihitung pareto_target.py) ── */
+const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+let dapDay = null, dapWk = null, dapSal = 'Semua';
+function dapDefaults() {
+  const now = new Date(), d = now.getDay();
+  if (!dapDay) dapDay = d === 0 ? 'Senin' : HARI[d];
+  if (!dapWk) dapWk = Math.ceil(now.getDate() / 7) % 2 === 1 ? '1&3' : '2&4';      // minggu ke-1 dan ke-3 = 1&3; ke-2 dan ke-4 = 2&4
+}
+function dapRows(R, day, wk, sal) {
+  return R.filter(r => String(r.hari).startsWith(day) && (!/[0-9]&[0-9]/.test(r.hari) || String(r.hari).includes(wk)) && (!sal || sal === 'Semua' || r.szname === sal)).map(r => {
+    const a = num(r.mtd), t = num(r.tgt_bulan), l = num(r.lm_full), lh = num(r.lm_hk);
+    return { r, c: { a, t, l, lh, gap: a - t, ach: t > 0 ? a / t : null, vs: lh > 0 ? a / lh - 1 : null } };
+  }).sort((x, y) => x.c.gap - y.c.gap);
+}
+function dapSum(rows) {
+  const q = rows.reduce((q, x) => ({ a: q.a + x.c.a, t: q.t + x.c.t, l: q.l + x.c.l, lh: q.lh + x.c.lh }), { a: 0, t: 0, l: 0, lh: 0 }), lk = rows.filter(x => x.c.lh > 0), lkA = lk.reduce((s, x) => s + x.c.a, 0);
+  q.gap = q.a - q.t; q.ach = q.t > 0 ? q.a / q.t : null; q.vs = q.lh > 0 ? lkA / q.lh - 1 : null; return q;
+}
+function dapSpec(R, day, wk, nm) {
+  const rows = dapRows(R, day, wk, nm), sum = dapSum(rows), dl = v => v == null ? '–' : (v >= 0 ? '▲ ' : '▼ ') + pct(Math.abs(v));
+  const cells = c => [c.t > 0 ? (c.gap < 0 ? '▼ ' : '▲ ') + jt1(Math.abs(c.gap)) : '–', jt1(c.a), c.t > 0 ? jt1(c.t) : '–', c.ach == null ? '–' : pct(c.ach), jt1(c.l), dl(c.vs)];
+  return { title: `DAP · ${day}${/^(Senin|Selasa|Rabu|Kamis|Jumat|Sabtu)$/.test(day) ? ' (' + wk + ')' : ''} · ${nm}`, sub: `Daily Account Plan · MTD s.d. ${asOfLabel()} · juta rupiah · urut gap terbesar (# = prioritas)`,
+    foot: `Time gone ${pct(D.tg, 0)} · Tgt = target salesman bulan penuh diturunkan ke outlet · Gap = MTD − Tgt · Ach = MTD ÷ Tgt · LM = bulan lalu penuh; vs LM = MTD dibanding LM dengan HK sama`,
+    cols: [{ h: '#', w: 0.05, a: 'l' }, { h: 'Nama Outlet', w: 0.37, a: 'l', b: 1 }, { h: 'Gap', w: 0.1, a: 'r' }, { h: 'MTD', w: 0.1, a: 'r', b: 1 }, { h: 'Tgt', w: 0.1, a: 'r' }, { h: 'Ach', w: 0.08, a: 'r', b: 1 }, { h: 'LM', w: 0.1, a: 'r' }, { h: 'vs LM', w: 0.1, a: 'r' }],
+    sum: true, rows: [['', `TOTAL ${rows.length} OUTLET`].concat(cells(sum))].concat(rows.map((x, i) => [String(i + 1), x.r.nama].concat(cells(x.c)))) };
+}
+function dapTab() {
+  const R = D['d.dap']; if (!R || !R.length) return panel('DAP', 'd.dap', empty(miss('d.dap')));
+  dapDefaults();
+  const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'], names = [...new Set(R.map(r => r.szname))].sort();
+  if (!days.includes(dapDay)) dapDay = 'Senin';
+  const rows = dapRows(R, dapDay, dapWk, dapSal), sum = dapSum(rows), dl2 = v => v == null ? '<span class="note">–</span>' : dlt(v);
+  const cellH = c => `<td class="r ${c.gap < 0 ? 'dn' : 'up'}">${c.t > 0 ? sgn1(c.gap) : '–'}</td><td class="r"><b>${jt1(c.a)}</b></td><td class="r">${c.t > 0 ? jt1(c.t) : '–'}</td><td class="r">${c.ach == null ? '–' : `<b class="${achCls(c.ach)}">${pct(c.ach)}</b>`}</td><td class="r">${jt1(c.l)}</td><td class="r">${dl2(c.vs)}</td>`;
+  const tr = rows.map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.r.nama)}</b><br><span class="note">${dapSal === 'Semua' ? esc(x.r.szname) + ' · ' : ''}${esc(x.r.hari)}${x.r.cc1 ? ' · ' + esc(x.r.cc1) : ''}</span></td>${cellH(x.c)}</tr>`).join('');
+  const sumRow = rows.length ? `<tr class="sum"><td></td><td><b>Total</b></td>${cellH(sum)}</tr>` : '';
+  const chips = (arr, attr, sel, lbl = x => x) => `<div class="chips" role="group">${arr.map(n => `<button type="button" data-${attr}="${esc(n)}" aria-pressed="${n === sel}" title="${esc(n)}">${esc(lbl(n))}</button>`).join('')}</div>`;
+  return `<div class="grid">` + panel('DAP · Daily Account Plan', '',
+    chips(days, 'dapd', dapDay) + chips(['1&3', '2&4'], 'dapw', dapWk, w => 'Minggu ' + w) + chips(['Semua', ...names], 'daps', dapSal, shortNm) +
+    `<div class="chips">${imgBtn('dap', dapSal === 'Semua' ? 'Simpan gambar semua salesman' : 'Simpan gambar ' + esc(shortNm(dapSal)))}</div>` +
+    (rows.length ? `<div class="scroll tall"><table class="tight"><tr><th>#</th><th>Outlet</th><th class="r">Gap</th><th class="r">MTD</th><th class="r">Tgt</th><th class="r">Ach</th><th class="r">LM</th><th class="r">vs LM</th></tr>${sumRow}${tr}</table></div>` : empty('Tidak ada outlet JKS untuk filter ini.'))) + `</div>`;
 }
 function detail(sales) {
   const s = sales.find(x => x.nama === selSales);
@@ -1157,11 +1199,15 @@ function render() {
   app.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { const k = b.dataset.more; if (k === 'sku') showAllSku = !showAllSku; else if (k === 'pp') showAllPP = !showAllPP; else if (k === 'out') showAllOut = !showAllOut; else if (k === 'proj') showAllProj = !showAllProj; else if (k === 'sub') showSubCh = !showSubCh; render(); });
   app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { showAllCat = !showAllCat; render(); });
   app.querySelectorAll('[data-par]').forEach(b => b.onclick = () => { selPareto = b.dataset.par; render(); });
+  app.querySelectorAll('[data-dapd]').forEach(b => b.onclick = () => { dapDay = b.dataset.dapd; render(); });
+  app.querySelectorAll('[data-dapw]').forEach(b => b.onclick = () => { dapWk = b.dataset.dapw; render(); });
+  app.querySelectorAll('[data-daps]').forEach(b => b.onclick = () => { dapSal = b.dataset.daps; render(); });
   app.querySelectorAll('[data-psal]').forEach(b => b.onclick = () => { selProjSal = b.dataset.psal; showAllProj = false; render(); });
   app.querySelectorAll('[data-img]').forEach(b => b.onclick = async () => {
     const orig = b.innerHTML; b.disabled = true; b.textContent = 'Membuat gambar…';
     try {
-      if (b.dataset.img === 'sal' || b.dataset.img === 'salall') { const L = D.sales.filter(x => b.dataset.img === 'salall' || x.nama === selSales); await saveImages(L.map(x => ({ name: 'Detail_' + x.nama, spec: salSpec(x) }))); }
+      if (b.dataset.img === 'dap') { const R = D['d.dap'] || [], nms = dapSal === 'Semua' ? [...new Set(R.map(r => r.szname))].sort().filter(n => dapRows(R, dapDay, dapWk, n).length) : [dapSal]; await saveImages(nms.map(n => ({ name: 'DAP_' + dapDay + '_' + n, spec: dapSpec(R, dapDay, dapWk, n) }))); }
+      else if (b.dataset.img === 'sal' || b.dataset.img === 'salall') { const L = D.sales.filter(x => b.dataset.img === 'salall' || x.nama === selSales); await saveImages(L.map(x => ({ name: 'Detail_' + x.nama, spec: salSpec(x) }))); }
       else if (b.dataset.img === 'par') { const P = D['d.30pareto'] || [], nms = selPareto === 'Semua' ? [...new Set(P.map(r => r.szname))].sort() : [selPareto]; await saveImages(nms.map(n => ({ name: 'Pareto30_' + n, spec: parSpec(P, n) }))); }
       else { const R = D['d.projprog'] || [], nms = selProjSal === 'Semua' ? [...new Set(R.filter(r => r.Project === selProj).map(r => r.Salesman).filter(Boolean))].sort() : [selProjSal]; await saveImages(nms.map(n => ({ name: selProj + '_' + n, spec: projSpec(R, selProj, n) }))); }
     } finally { b.disabled = false; b.innerHTML = orig; }
