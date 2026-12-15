@@ -768,39 +768,49 @@ const imgBtn = (key, lbl) => `<button type="button" class="imgbtn" data-img="${k
 /* ───────── Halaman 4: Pareto ───────── */
 const K = (r, k) => num(r[k] != null ? r[k] : r[' ' + k]);
 let selPareto = 'Semua', selProjSal = 'Semua';
-/* Tgt outlet = target salesman diturunkan ke outlet (d.pareto_tgt, dihitung pareto_target.py); bila belum ada pakai rencana outlet (T.MTD) dari d.30pareto */
+/* Tgt = target salesman BULAN PENUH diturunkan ke outlet (d.pareto_tgt, dihitung pareto_target.py); LM = bulan lalu penuh, vs LM = MTD dibanding LM dengan HK sama.
+   Bila d.pareto_tgt belum ada: Tgt dari rencana outlet (T.MTD ÷ time gone), LM dari d.30pareto, LM HK-sama dipekirakan LM × time gone. */
 function tgtGetter() {
-  const T = D['d.pareto_tgt']; if (!T || !T.length) return { src: 'rencana', get: r => K(r, 'T.MTD') };
-  const m = new Map(T.map(x => [x.szEmployeeId + '|' + x.id_pelanggan, num(x.tgt_mtd)]));
-  return { src: 'salesman', get: r => m.get(r.szEmployeeId + '|' + r.id_pelanggan) || 0 };
+  const T = D['d.pareto_tgt'];
+  if (!T || !T.length) return { src: 'rencana', tgt: r => (D.tg > 0 ? K(r, 'T.MTD') / D.tg : 0), lm: r => K(r, 'LM'), lmh: r => K(r, 'LM') * D.tg };
+  const m = new Map(T.map(x => [x.szEmployeeId + '|' + x.id_pelanggan, x])), f = (r, k) => num((m.get(r.szEmployeeId + '|' + r.id_pelanggan) || {})[k]);
+  return { src: 'salesman', tgt: r => f(r, 'tgt_bulan'), lm: r => f(r, 'lm_full'), lmh: r => f(r, 'lm_hk') };
 }
+function parCalc(P, TGT) {      // satu baris per outlet + baris total (dipakai tabel layar dan gambar)
+  const calc = r => { const a = K(r, 'A.MTD'), t = TGT.tgt(r), l = TGT.lm(r), lh = TGT.lmh(r); return { a, t, l, lh, gap: a - t, ach: t > 0 ? a / t : null, vs: lh > 0 ? a / lh - 1 : null }; };
+  const rows = P.map(r => ({ r, c: calc(r) })), sum = rows.reduce((q, x) => ({ a: q.a + x.c.a, t: q.t + x.c.t, l: q.l + x.c.l, lh: q.lh + x.c.lh }), { a: 0, t: 0, l: 0, lh: 0 });
+  sum.gap = sum.a - sum.t; sum.ach = sum.t > 0 ? sum.a / sum.t : null; const lk = rows.filter(x => x.c.lh > 0), lkA = lk.reduce((q, x) => q + x.c.a, 0); sum.vs = sum.lh > 0 ? lkA / sum.lh - 1 : null;      // vs LM total: hanya outlet yang punya LM HK-sama (sebanding)
+  return { rows, sum };
+}
+const jt1 = v => fmt(v / 1e6, 1), sgn1 = v => (v < 0 ? '−' : '+') + fmt(Math.abs(v) / 1e6, 1);
+const achCls = r => rag(r / D.tg) === 'g' ? 'up' : rag(r / D.tg) === 'y' ? 'am' : 'dn';
 function parSpec(P, nm) {
-  /* gambar diurut menurut JKS (Senin..Sabtu; tiap hari: mingguan, lalu 1&3, lalu 2&4), dalam satu JKS menurut peringkat Pareto; # tetap = peringkat penjualan MTD */
+  /* gambar: tanpa nomor; diurut menurut hari JKS (Senin..Sabtu), dalam satu hari gap terbesar (paling minus) di atas */
   const DAYS = ['senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu', 'minggu'];
-  const jOrd = j => { const t = String(j || '').toLowerCase(), d = DAYS.findIndex(x => t.includes(x)), v = /1\s*&\s*3/.test(t) ? 1 : /2\s*&\s*4/.test(t) ? 2 : 0; return (d < 0 ? 9 : d) * 10 + v; };
-  const top = P.filter(r => r.szname === nm).slice().sort((a, b) => K(b, 'A.MTD') - K(a, 'A.MTD')).slice(0, 30).map((r, i) => ({ r, rank: i + 1 }));
-  top.sort((a, b) => jOrd(a.r.JKS) - jOrd(b.r.JKS) || a.rank - b.rank);
-  const all = top.map(x => x.r), ranks = top.map(x => x.rank);
-  const TGT = tgtGetter(), tT = all.reduce((s, r) => s + TGT.get(r), 0), tA = all.reduce((s, r) => s + K(r, 'A.MTD'), 0);
-  return { title: `30 Outlet Pareto · ${nm}`, sub: `MTD s.d. ${asOfLabel()} · juta rupiah · urut JKS (# = peringkat penjualan MTD)`, foot: `Time gone ${pct(D.tg, 0)} · Tgt = ${TGT.src === 'salesman' ? 'target salesman diturunkan ke outlet' : 'rencana MTD outlet'} · Gap = MTD − Tgt · Ach = MTD ÷ Tgt · Total ${all.length} outlet: MTD ${fmt(tA / 1e6, 1)} / Tgt ${fmt(tT / 1e6, 1)}`,
-    cols: [{ h: '#', w: 0.05, a: 'l' }, { h: 'Nama Outlet', w: 0.3, a: 'l', b: 1 }, { h: 'JKS', w: 0.11, a: 'l' }, { h: 'MTD', w: 0.09, a: 'r', b: 1 }, { h: 'LM', w: 0.09, a: 'r' }, { h: 'vs LM', w: 0.09, a: 'r' }, { h: 'Tgt', w: 0.09, a: 'r' }, { h: 'Gap', w: 0.1, a: 'r' }, { h: 'Ach', w: 0.08, a: 'r', b: 1 }],
+  const dOrd = j => { const t = String(j || '').toLowerCase(), d = DAYS.findIndex(x => t.includes(x)); return d < 0 ? 9 : d; };
+  const TGT = tgtGetter(), top = P.filter(r => r.szname === nm).slice().sort((a, b) => K(b, 'A.MTD') - K(a, 'A.MTD')).slice(0, 30);
+  const { rows: cr0, sum } = parCalc(top, TGT), cr = cr0.slice().sort((a, b) => dOrd(a.r.JKS) - dOrd(b.r.JKS) || a.c.gap - b.c.gap);
+  const dl = v => v == null ? '–' : (v >= 0 ? '▲ ' : '▼ ') + pct(Math.abs(v));
+  const cells = c => [c.t > 0 ? (c.gap < 0 ? '▼ ' : '▲ ') + jt1(Math.abs(c.gap)) : '–', jt1(c.a), c.t > 0 ? jt1(c.t) : '–', c.ach == null ? '–' : pct(c.ach), jt1(c.l), dl(c.vs)];
+  return { title: `30 Outlet Pareto · ${nm}`, sub: `MTD s.d. ${asOfLabel()} · juta rupiah · urut hari JKS, gap terbesar di atas`,
+    foot: `Time gone ${pct(D.tg, 0)} · Tgt = ${TGT.src === 'salesman' ? 'target salesman bulan penuh diturunkan ke outlet' : 'target outlet bulan penuh'} · Gap = MTD − Tgt · Ach = MTD ÷ Tgt · LM = bulan lalu penuh; vs LM = MTD dibanding LM dengan HK sama`,
+    cols: [{ h: 'Nama Outlet', w: 0.34, a: 'l', b: 1 }, { h: 'JKS', w: 0.12, a: 'l' }, { h: 'Gap', w: 0.1, a: 'r' }, { h: 'MTD', w: 0.09, a: 'r', b: 1 }, { h: 'Tgt', w: 0.09, a: 'r' }, { h: 'Ach', w: 0.08, a: 'r', b: 1 }, { h: 'LM', w: 0.09, a: 'r' }, { h: 'vs LM', w: 0.09, a: 'r' }],
     sum: true,
-    rows: [(() => { const sl = all.reduce((q, r) => q + K(r, 'LM'), 0), gt = growth(tA, sl), gp = tA - tT; return ['', `TOTAL ${all.length} OUTLET`, '', fmt(tA / 1e6, 1), fmt(sl / 1e6, 1), gt == null ? '–' : (gt >= 0 ? '▲ ' : '▼ ') + pct(Math.abs(gt)), tT > 0 ? fmt(tT / 1e6, 1) : '–', tT > 0 ? (gp < 0 ? '▼ ' : '▲ ') + fmt(Math.abs(gp) / 1e6, 1) : '–', tT > 0 ? pct(tA / tT) : '–']; })()].concat(all.map((r, i) => { const a = K(r, 'A.MTD'), t = TGT.get(r), g = growth(a, K(r, 'LM')), gp = a - t;
-      return [String(ranks[i]), String(r['Nama Pelanggan']).trim(), r.JKS || '-', fmt(a / 1e6, 1), fmt(K(r, 'LM') / 1e6, 1), g == null ? '–' : (g >= 0 ? '▲ ' : '▼ ') + pct(Math.abs(g)), t > 0 ? fmt(t / 1e6, 1) : '–', t > 0 ? (gp < 0 ? '▼ ' : '▲ ') + fmt(Math.abs(gp) / 1e6, 1) : '–', t > 0 ? pct(a / t) : '–']; })) };
+    rows: [[`TOTAL ${cr.length} OUTLET`, ''].concat(cells(sum))].concat(cr.map(x => [String(x.r['Nama Pelanggan']).trim(), x.r.JKS || '-'].concat(cells(x.c)))) };
 }
 function parOutlet() {
   const P = D['d.30pareto']; if (!P) return panel('30 Outlet Pareto', 'd.30pareto', empty(miss('d.30pareto')));
   const names = [...new Set(P.map(r => r.szname))].sort();
   const all = (selPareto === 'Semua' ? P : P.filter(r => r.szname === selPareto)).slice().sort((a, b) => K(b, 'A.MTD') - K(a, 'A.MTD')).slice(0, 30);
-  const TGT = tgtGetter();
-  const sT = all.reduce((q, r) => q + TGT.get(r), 0), sA = all.reduce((q, r) => q + K(r, 'A.MTD'), 0), sL = all.reduce((q, r) => q + K(r, 'LM'), 0), sG = sA - sT, gL = growth(sA, sL);
-  const sumRow = all.length ? `<tr class="sum"><td></td><td><b>Total</b></td><td class="r">${fmt(sA / 1e6, 1)}</td><td class="r">${fmt(sL / 1e6, 1)}</td><td class="r">${dlt(gL)}</td><td class="r">${sT > 0 ? fmt(sT / 1e6, 1) : '–'}</td><td class="r ${sG < 0 ? 'dn' : 'up'}">${sT > 0 ? (sG < 0 ? '−' : '+') + fmt(Math.abs(sG) / 1e6, 1) : '–'}</td><td class="r">${sT > 0 ? `<b class="${rag(sA / sT / D.tg) === 'g' ? 'up' : rag(sA / sT / D.tg) === 'y' ? 'am' : 'dn'}">${pct(sA / sT)}</b>` : '–'}</td></tr>` : '';
-  const rows = sumRow + all.map((r, i) => { const lm = growth(K(r, 'A.MTD'), K(r, 'LM')), tg = TGT.get(r), gp = K(r, 'A.MTD') - tg;
-    return `<tr><td>${i + 1}</td><td><b>${esc(r['Nama Pelanggan'])}</b><br><span class="note">${selPareto === 'Semua' ? esc(r.szname) + ' · ' : ''}${esc(r.JKS || '-')}</span></td><td class="r"><b>${fmt(K(r, 'A.MTD') / 1e6, 1)}</b></td><td class="r">${fmt(K(r, 'LM') / 1e6, 1)}</td><td class="r">${dlt(lm)}</td><td class="r">${tg > 0 ? fmt(tg / 1e6, 1) : '–'}</td><td class="r ${gp < 0 ? 'dn' : 'up'}">${tg > 0 ? (gp < 0 ? '−' : '+') + fmt(Math.abs(gp) / 1e6, 1) : '–'}</td><td class="r">${tg > 0 ? `<b class="${rag(K(r, 'A.MTD') / tg / D.tg) === 'g' ? 'up' : rag(K(r, 'A.MTD') / tg / D.tg) === 'y' ? 'am' : 'dn'}">${pct(K(r, 'A.MTD') / tg)}</b>` : '–'}</td></tr>`; }).join('');
+  const { rows: cr0, sum } = parCalc(all, tgtGetter()), cr = cr0.slice().sort((a, b) => b.c.t - a.c.t);      // 30 outlet Pareto (MTD terbesar), ditampilkan menurut target terbesar
+  const dl2 = v => v == null ? '<span class="note">–</span>' : dlt(v);
+  const cellH = c => `<td class="r ${c.gap < 0 ? 'dn' : 'up'}">${c.t > 0 ? sgn1(c.gap) : '–'}</td><td class="r"><b>${jt1(c.a)}</b></td><td class="r">${c.t > 0 ? jt1(c.t) : '–'}</td><td class="r">${c.ach == null ? '–' : `<b class="${achCls(c.ach)}">${pct(c.ach)}</b>`}</td><td class="r">${jt1(c.l)}</td><td class="r">${dl2(c.vs)}</td>`;
+  const sumRow = all.length ? `<tr class="sum"><td></td><td><b>Total</b></td>${cellH(sum)}</tr>` : '';
+  const rows = sumRow + cr.map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.r['Nama Pelanggan'])}</b><br><span class="note">${selPareto === 'Semua' ? esc(x.r.szname) + ' · ' : ''}${esc(x.r.JKS || '-')}</span></td>${cellH(x.c)}</tr>`).join('');
   return `<div class="grid">` + panel('30 Outlet Pareto', '',
     `<div class="chips" role="group" aria-label="Filter salesman">${['Semua', ...names].map(n => `<button type="button" data-par="${esc(n)}" aria-pressed="${n === selPareto}" title="${esc(n)}" aria-label="${esc(n)}">${esc(shortNm(n))}</button>`).join('')}</div>` +
     `<div class="chips">${imgBtn('par', selPareto === 'Semua' ? 'Simpan gambar semua salesman' : 'Simpan gambar ' + esc(shortNm(selPareto)))}</div>` +
-    (all.length ? `<div class="scroll tall"><table class="tight"><tr><th>#</th><th>Outlet</th><th class="r">MTD</th><th class="r">LM</th><th class="r">vs LM</th><th class="r">Tgt</th><th class="r">Gap</th><th class="r">Ach</th></tr>${rows}</table></div>` : empty('Tidak ada outlet untuk filter ini.'))) + `</div>`;
+    (all.length ? `<div class="scroll tall"><table class="tight"><tr><th>#</th><th>Outlet</th><th class="r">Gap</th><th class="r">MTD</th><th class="r">Tgt</th><th class="r">Ach</th><th class="r">LM</th><th class="r">vs LM</th></tr>${rows}</table></div>` : empty('Tidak ada outlet untuk filter ini.'))) + `</div>`;
 }
 
 function pPareto() {
