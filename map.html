@@ -762,7 +762,9 @@ function listImage(sp) {
 }
 async function saveImages(items) {            // items: [{ name, spec }]
   const files = []; for (const it of items) files.push(new File([await (it.spec.report ? reportImage(it.spec) : listImage(it.spec))], it.name.replace(/[^\w\-]+/g, '_') + '.png', { type: 'image/png' }));
-  try { if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files, title: items[0].spec.title }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  const txt = items.length === 1 ? items[0].text : null;      // insight ikut sebagai keterangan bila hanya satu gambar
+  try { if (navigator.canShare && navigator.canShare({ files })) { await navigator.share(Object.assign({ files, title: items[0].spec.title }, txt ? { text: txt } : {})); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  if (txt) { try { await navigator.clipboard.writeText(txt); } catch (e) {} }      // cadangan bila menu bagikan tidak ada: teks disalin otomatis, tinggal tempel sebagai keterangan
   for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); await new Promise(r => setTimeout(r, 350)); }
 }
 const imgBtn = (key, lbl) => `<button type="button" class="imgbtn" data-img="${key}" title="Simpan sebagai gambar untuk dibagikan">⬇ ${lbl}</button>`;
@@ -941,6 +943,25 @@ function reportImage(sp) {
   x.textAlign = 'left'; x.fillStyle = '#5b6770'; x.font = `400 16px ${F}`; x.fillText('Warna Ach: hijau ≥ time gone, kuning mendekati, merah di bawah', pad, H - 34); x.fillText('Source Data: Insight Depo SAMOne+', pad, H - 12);
   return new Promise(res => c.toBlob(b => res(b), 'image/png'));
 }
+/* ── Insight kunjungan hari itu (keterangan saat gambar DAP dibagikan ke salesman) ── */
+const ABBR = /^(tk|tf\d?|ts|tr|ps|ud|cv|pt|hj|h|oo|ii|iii|iv|bp|dr|kh)$/;
+const tcName = s => String(s || '').trim().replace(/\s+/g, ' ').split(' ').map(w => w.replace(/^([^A-Za-z0-9]*)([A-Za-z0-9]+)(.*)$/, (m, pre, core, post) => { const l = core.toLowerCase(); return pre + (ABBR.test(l) || /\d/.test(l) ? core.toUpperCase() : l.charAt(0).toUpperCase() + l.slice(1)) + post.toLowerCase().replace(/(^|[./-])([a-z])/g, (x, a, b) => a + b.toUpperCase()); })).join(' ');
+const listJoin = a => a.length > 2 ? a.slice(0, -1).join(', ') + ', dan ' + a[a.length - 1] : a.join(' dan ');
+function dapInsight(R, day, wk, nm) {
+  const rows = dapRows(R, day, wk, nm); if (!rows.length) return '';
+  const s = (D.sales || []).find(x => String(x.nama).trim().toLowerCase() === String(nm).trim().toLowerCase()), ps = s ? (D['d.prosessalesman'] || []).find(r => sameSal(r, s)) : null;
+  const sum = dapSum(rows), top = rows.filter(x => x.c.gap < 0).slice(0, 5), sg = v => (v < 0 ? '-' : '') + fmt(Math.abs(v) / 1e6, 1), tgl = new Date();
+  const L = [`*DAP ${day}, ${tgl.getDate()} ${BULAN[tgl.getMonth()].slice(0, 3)} ${tgl.getFullYear()} - ${nm}*`, '', `Rute hari ini: ${rows.length} outlet. Gap terhadap target bulan ini: ${sg(sum.gap)} jt.`, ''];
+  if (top.length) {
+    L.push('Prioritas kunjungan (gap terbesar):'); top.forEach((x, i) => L.push(`${i + 1}. ${tcName(x.r.nama)}${x.star ? ' ★' : ''}: gap ${sg(x.c.gap)} jt` + (i === 0 ? ` (MTD ${fmt(x.c.a / 1e6, 1)} dari target ${fmt(x.c.t / 1e6, 1)})` : ''))); L.push('');
+    const k = top.filter(x => x.star).length; if (k > 0) L.push(`★ = outlet 30 Pareto (${k} dari ${top.length} prioritas).`, '');
+  }
+  const nb = rows.filter(x => x.c.a === 0).slice(0, 3).map(x => tcName(x.r.nama)); if (nb.length) L.push(`Perlu tindak lanjut: ${listJoin(nb)} belum ada order bulan ini.`, '');
+  const pl = [], rec = ps && ps['T.EC'] > 0 && ps['A.EC'] < ps['T.EC'] && D.hk && D.hk.sisa > 0 ? Math.ceil((ps['T.EC'] * D.hk.total - ps['A.EC'] * D.hk.jalan) / D.hk.sisa) : null;
+  if (ps) { if (rec) pl.push(`- EC minimal ${rec} (rata-rata saat ini ${fmt(ps['A.EC'], 1)}, target ${fmt(ps['T.EC'], 1)}). EC wajib mencapai 100% target.`); if (ps['T.PC'] > 0 && ps['A.PC'] < ps['T.PC']) pl.push(`- PC masih di bawah target (${fmt(ps['A.PC'], 0)} dari ${fmt(ps['T.PC'], 0)}). Tambahkan ONC (Open New Customer) hari ini untuk menutup kekurangan.`); }
+  if (pl.length) L.push('Target proses hari ini:', ...pl, '');
+  L.push('Daftar lengkap outlet ada pada gambar.'); return L.join('\n');
+}
 /* ── Tindakan › DAP (Daily Account Plan): outlet JKS pada hari terpilih, urut gap terbesar (d.dap, dihitung pareto_target.py) ── */
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 let dapDay = null, dapWk = null, dapSal = 'Semua';
@@ -981,7 +1002,7 @@ function dapTab() {
   const chips = (arr, attr, sel, lbl = x => x) => `<div class="chips" role="group">${arr.map(n => `<button type="button" data-${attr}="${esc(n)}" aria-pressed="${n === sel}" title="${esc(n)}">${esc(lbl(n))}</button>`).join('')}</div>`;
   return `<div class="grid">` + panel('DAP · Daily Account Plan', '',
     chips(days, 'dapd', dapDay) + chips(['1&3', '2&4'], 'dapw', dapWk, w => 'Minggu ' + w) + chips(['Semua', ...names], 'daps', dapSal, shortNm) +
-    `<div class="chips">${imgBtn('dap', dapSal === 'Semua' ? 'Simpan gambar semua salesman' : 'Simpan gambar ' + esc(shortNm(dapSal)))}</div>` +
+    `<div class="chips" role="group" aria-label="Bagikan DAP">${(dapSal === 'Semua' ? names.filter(n => dapRows(R, dapDay, dapWk, n).length) : [dapSal]).map(n => `<button type="button" class="imgbtn" data-dapshare="${esc(n)}" title="Bagikan gambar DAP beserta poin insight kunjungan hari ini">⬆ Bagikan ${esc(shortNm(n))}</button>`).join('')}</div>` +
     (rows.length ? `<div class="note" style="margin:2px 0 6px"><span class="star">★</span> = outlet 30 Pareto salesman (${rows.filter(x => x.star).length} dari ${rows.length} outlet)</div><div class="scroll tall"><table class="tight"><tr><th>#</th><th>Outlet</th><th class="r">Gap</th><th class="r">MTD</th><th class="r">Tgt</th><th class="r">Ach</th><th class="r">LM</th><th class="r">vs LM</th></tr>${sumRow}${tr}</table></div>` : empty('Tidak ada outlet JKS untuk filter ini.'))) + `</div>`;
 }
 function detail(sales) {
@@ -1236,6 +1257,8 @@ function render() {
   app.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { const k = b.dataset.more; if (k === 'sku') showAllSku = !showAllSku; else if (k === 'pp') showAllPP = !showAllPP; else if (k === 'out') showAllOut = !showAllOut; else if (k === 'proj') showAllProj = !showAllProj; else if (k === 'sub') showSubCh = !showSubCh; render(); });
   app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { showAllCat = !showAllCat; render(); });
   app.querySelectorAll('[data-par]').forEach(b => b.onclick = () => { selPareto = b.dataset.par; render(); });
+  app.querySelectorAll('[data-dapshare]').forEach(b => b.onclick = async () => { const R = D['d.dap'] || [], n = b.dataset.dapshare, orig = b.innerHTML; b.disabled = true; b.textContent = 'Menyiapkan…';
+    try { await saveImages([{ name: 'DAP_' + dapDay + '_' + n, spec: dapSpec(R, dapDay, dapWk, n), text: dapInsight(R, dapDay, dapWk, n) }]); } finally { b.disabled = false; b.innerHTML = orig; } });
   app.querySelectorAll('[data-dapd]').forEach(b => b.onclick = () => { dapDay = b.dataset.dapd; render(); });
   app.querySelectorAll('[data-dapw]').forEach(b => b.onclick = () => { dapWk = b.dataset.dapw; render(); });
   app.querySelectorAll('[data-daps]').forEach(b => b.onclick = () => { dapSal = b.dataset.daps; render(); });
