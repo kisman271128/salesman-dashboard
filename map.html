@@ -68,7 +68,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}
 th{font-weight:600;color:var(--mut);font-size:12px;text-align:left;border-bottom:2px solid var(--line);padding:6px 6px;white-space:nowrap}
 td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
 td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
-.am{color:#9a5b00}table.tight{font-size:12px}table.tight th,table.tight td{padding:6px 3px}table.tight td.r,table.tight th.r{white-space:nowrap}table.tight .pill{padding:2px 5px;font-size:11px}
+.am{color:#9a5b00}.panel .tag:empty{display:none}tr.sum td{background:#e6eee9;font-weight:700}table.tight{font-size:12px}table.tight th,table.tight td{padding:6px 3px}table.tight td.r,table.tight th.r{white-space:nowrap}table.tight .pill{padding:2px 5px;font-size:11px}
 tr.tot td{font-weight:700;border-top:2px solid var(--line);background:#f7f9fb}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .chips button{border:1px solid var(--line);background:#fff;border-radius:18px;min-height:36px;padding:4px 12px;font-size:13px;cursor:pointer}
@@ -751,9 +751,9 @@ function listImage(sp) {
   const fit = (t, mw) => { t = String(t ?? ''); if (x.measureText(t).width <= mw) return t; while (t.length > 1 && x.measureText(t + '…').width > mw) t = t.slice(0, -1); return t + '…'; };
   const put = (t, i, y, al, col, font) => { const cl = sp.cols[i], w = cl.w * inner - 20; x.font = font; x.fillStyle = col; x.textAlign = al === 'r' ? 'right' : 'left'; x.fillText(fit(t, w), al === 'r' ? xs[i] + cl.w * inner - 10 : xs[i] + 10, y); };
   sp.cols.forEach((cl, i) => put(cl.h, i, top + 31, cl.a, '#fff', `700 18px ${F}`));
-  sp.rows.forEach((r, ri) => { const y = top + hh + ri * rh; if (ri % 2) { x.fillStyle = '#f3f6f4'; x.fillRect(pad, y, inner, rh); }
+  sp.rows.forEach((r, ri) => { const y = top + hh + ri * rh, isSum = sp.sum && ri === 0; if (isSum) { x.fillStyle = '#dfeae3'; x.fillRect(pad, y, inner, rh); } else if (ri % 2) { x.fillStyle = '#f3f6f4'; x.fillRect(pad, y, inner, rh); }
     r.forEach((cell, i) => { const t = typeof cell === 'object' && cell ? cell.t : cell, neg = /^[▼−-]/.test(String(t)) || (cell && cell.neg), pos = /^▲|^\+/.test(String(t));
-      put(t, i, y + 30, sp.cols[i].a, neg ? '#b3261e' : pos ? '#1b7a3d' : '#16222b', `${sp.cols[i].b ? 700 : 400} 19px ${F}`); }); });
+      put(t, i, y + 30, sp.cols[i].a, neg ? '#b3261e' : pos ? '#1b7a3d' : '#16222b', `${(sp.cols[i].b || isSum) ? 700 : 400} 19px ${F}`); }); });
   x.strokeStyle = '#d5ddd8'; x.lineWidth = 1; x.strokeRect(pad, top, inner, hh + sp.rows.length * rh);
   x.textAlign = 'left'; x.fillStyle = '#5b6770'; x.font = `400 16px ${F}`; x.fillText(sp.foot, pad, H - 34); x.fillText('Source Data: Insight Depo SAMOne+', pad, H - 12);
   return new Promise(res => c.toBlob(b => res(b), 'image/png'));
@@ -775,21 +775,29 @@ function tgtGetter() {
   return { src: 'salesman', get: r => m.get(r.szEmployeeId + '|' + r.id_pelanggan) || 0 };
 }
 function parSpec(P, nm) {
-  const all = P.filter(r => r.szname === nm).slice().sort((a, b) => K(b, 'A.MTD') - K(a, 'A.MTD')).slice(0, 30);
+  /* gambar diurut menurut JKS (Senin..Sabtu; tiap hari: mingguan, lalu 1&3, lalu 2&4), dalam satu JKS menurut peringkat Pareto; # tetap = peringkat penjualan MTD */
+  const DAYS = ['senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu', 'minggu'];
+  const jOrd = j => { const t = String(j || '').toLowerCase(), d = DAYS.findIndex(x => t.includes(x)), v = /1\s*&\s*3/.test(t) ? 1 : /2\s*&\s*4/.test(t) ? 2 : 0; return (d < 0 ? 9 : d) * 10 + v; };
+  const top = P.filter(r => r.szname === nm).slice().sort((a, b) => K(b, 'A.MTD') - K(a, 'A.MTD')).slice(0, 30).map((r, i) => ({ r, rank: i + 1 }));
+  top.sort((a, b) => jOrd(a.r.JKS) - jOrd(b.r.JKS) || a.rank - b.rank);
+  const all = top.map(x => x.r), ranks = top.map(x => x.rank);
   const TGT = tgtGetter(), tT = all.reduce((s, r) => s + TGT.get(r), 0), tA = all.reduce((s, r) => s + K(r, 'A.MTD'), 0);
-  return { title: `30 Outlet Pareto · ${nm}`, sub: `MTD s.d. ${asOfLabel()} · juta rupiah · urut penjualan MTD`, foot: `Time gone ${pct(D.tg, 0)} · Tgt = ${TGT.src === 'salesman' ? 'target salesman diturunkan ke outlet' : 'rencana MTD outlet'} · Gap = MTD − Tgt · Ach = MTD ÷ Tgt · Total ${all.length} outlet: MTD ${fmt(tA / 1e6, 1)} / Tgt ${fmt(tT / 1e6, 1)}`,
+  return { title: `30 Outlet Pareto · ${nm}`, sub: `MTD s.d. ${asOfLabel()} · juta rupiah · urut JKS (# = peringkat penjualan MTD)`, foot: `Time gone ${pct(D.tg, 0)} · Tgt = ${TGT.src === 'salesman' ? 'target salesman diturunkan ke outlet' : 'rencana MTD outlet'} · Gap = MTD − Tgt · Ach = MTD ÷ Tgt · Total ${all.length} outlet: MTD ${fmt(tA / 1e6, 1)} / Tgt ${fmt(tT / 1e6, 1)}`,
     cols: [{ h: '#', w: 0.05, a: 'l' }, { h: 'Nama Outlet', w: 0.3, a: 'l', b: 1 }, { h: 'JKS', w: 0.11, a: 'l' }, { h: 'MTD', w: 0.09, a: 'r', b: 1 }, { h: 'LM', w: 0.09, a: 'r' }, { h: 'vs LM', w: 0.09, a: 'r' }, { h: 'Tgt', w: 0.09, a: 'r' }, { h: 'Gap', w: 0.1, a: 'r' }, { h: 'Ach', w: 0.08, a: 'r', b: 1 }],
-    rows: all.map((r, i) => { const a = K(r, 'A.MTD'), t = TGT.get(r), g = growth(a, K(r, 'LM')), gp = a - t;
-      return [String(i + 1), String(r['Nama Pelanggan']).trim(), r.JKS || '-', fmt(a / 1e6, 1), fmt(K(r, 'LM') / 1e6, 1), g == null ? '–' : (g >= 0 ? '▲ ' : '▼ ') + pct(Math.abs(g)), t > 0 ? fmt(t / 1e6, 1) : '–', t > 0 ? (gp < 0 ? '▼ ' : '▲ ') + fmt(Math.abs(gp) / 1e6, 1) : '–', t > 0 ? pct(a / t) : '–']; }) };
+    sum: true,
+    rows: [(() => { const sl = all.reduce((q, r) => q + K(r, 'LM'), 0), gt = growth(tA, sl), gp = tA - tT; return ['', `TOTAL ${all.length} OUTLET`, '', fmt(tA / 1e6, 1), fmt(sl / 1e6, 1), gt == null ? '–' : (gt >= 0 ? '▲ ' : '▼ ') + pct(Math.abs(gt)), tT > 0 ? fmt(tT / 1e6, 1) : '–', tT > 0 ? (gp < 0 ? '▼ ' : '▲ ') + fmt(Math.abs(gp) / 1e6, 1) : '–', tT > 0 ? pct(tA / tT) : '–']; })()].concat(all.map((r, i) => { const a = K(r, 'A.MTD'), t = TGT.get(r), g = growth(a, K(r, 'LM')), gp = a - t;
+      return [String(ranks[i]), String(r['Nama Pelanggan']).trim(), r.JKS || '-', fmt(a / 1e6, 1), fmt(K(r, 'LM') / 1e6, 1), g == null ? '–' : (g >= 0 ? '▲ ' : '▼ ') + pct(Math.abs(g)), t > 0 ? fmt(t / 1e6, 1) : '–', t > 0 ? (gp < 0 ? '▼ ' : '▲ ') + fmt(Math.abs(gp) / 1e6, 1) : '–', t > 0 ? pct(a / t) : '–']; })) };
 }
 function parOutlet() {
   const P = D['d.30pareto']; if (!P) return panel('30 Outlet Pareto', 'd.30pareto', empty(miss('d.30pareto')));
   const names = [...new Set(P.map(r => r.szname))].sort();
   const all = (selPareto === 'Semua' ? P : P.filter(r => r.szname === selPareto)).slice().sort((a, b) => K(b, 'A.MTD') - K(a, 'A.MTD')).slice(0, 30);
   const TGT = tgtGetter();
-  const rows = all.map((r, i) => { const lm = growth(K(r, 'A.MTD'), K(r, 'LM')), tg = TGT.get(r), gp = K(r, 'A.MTD') - tg;
+  const sT = all.reduce((q, r) => q + TGT.get(r), 0), sA = all.reduce((q, r) => q + K(r, 'A.MTD'), 0), sL = all.reduce((q, r) => q + K(r, 'LM'), 0), sG = sA - sT, gL = growth(sA, sL);
+  const sumRow = all.length ? `<tr class="sum"><td></td><td><b>Total</b></td><td class="r">${fmt(sA / 1e6, 1)}</td><td class="r">${fmt(sL / 1e6, 1)}</td><td class="r">${dlt(gL)}</td><td class="r">${sT > 0 ? fmt(sT / 1e6, 1) : '–'}</td><td class="r ${sG < 0 ? 'dn' : 'up'}">${sT > 0 ? (sG < 0 ? '−' : '+') + fmt(Math.abs(sG) / 1e6, 1) : '–'}</td><td class="r">${sT > 0 ? `<b class="${rag(sA / sT / D.tg) === 'g' ? 'up' : rag(sA / sT / D.tg) === 'y' ? 'am' : 'dn'}">${pct(sA / sT)}</b>` : '–'}</td></tr>` : '';
+  const rows = sumRow + all.map((r, i) => { const lm = growth(K(r, 'A.MTD'), K(r, 'LM')), tg = TGT.get(r), gp = K(r, 'A.MTD') - tg;
     return `<tr><td>${i + 1}</td><td><b>${esc(r['Nama Pelanggan'])}</b><br><span class="note">${selPareto === 'Semua' ? esc(r.szname) + ' · ' : ''}${esc(r.JKS || '-')}</span></td><td class="r"><b>${fmt(K(r, 'A.MTD') / 1e6, 1)}</b></td><td class="r">${fmt(K(r, 'LM') / 1e6, 1)}</td><td class="r">${dlt(lm)}</td><td class="r">${tg > 0 ? fmt(tg / 1e6, 1) : '–'}</td><td class="r ${gp < 0 ? 'dn' : 'up'}">${tg > 0 ? (gp < 0 ? '−' : '+') + fmt(Math.abs(gp) / 1e6, 1) : '–'}</td><td class="r">${tg > 0 ? `<b class="${rag(K(r, 'A.MTD') / tg / D.tg) === 'g' ? 'up' : rag(K(r, 'A.MTD') / tg / D.tg) === 'y' ? 'am' : 'dn'}">${pct(K(r, 'A.MTD') / tg)}</b>` : '–'}</td></tr>`; }).join('');
-  return `<div class="grid">` + panel('30 Outlet Pareto', 'd.30pareto · diurut penjualan MTD · Tgt = ' + (tgtGetter().src === 'salesman' ? 'target salesman diturunkan ke outlet menurut porsi penjualan 3 bulan (d.pareto_tgt)' : 'rencana MTD per outlet (d.30pareto)') + ', Gap = MTD − Tgt, Ach = MTD ÷ Tgt (warna terhadap time gone) · juta rupiah',
+  return `<div class="grid">` + panel('30 Outlet Pareto', '',
     `<div class="chips" role="group" aria-label="Filter salesman">${['Semua', ...names].map(n => `<button type="button" data-par="${esc(n)}" aria-pressed="${n === selPareto}" title="${esc(n)}" aria-label="${esc(n)}">${esc(shortNm(n))}</button>`).join('')}</div>` +
     `<div class="chips">${imgBtn('par', selPareto === 'Semua' ? 'Simpan gambar semua salesman' : 'Simpan gambar ' + esc(shortNm(selPareto)))}</div>` +
     (all.length ? `<div class="scroll tall"><table class="tight"><tr><th>#</th><th>Outlet</th><th class="r">MTD</th><th class="r">LM</th><th class="r">vs LM</th><th class="r">Tgt</th><th class="r">Gap</th><th class="r">Ach</th></tr>${rows}</table></div>` : empty('Tidak ada outlet untuk filter ini.'))) + `</div>`;
