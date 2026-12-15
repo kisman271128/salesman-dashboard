@@ -759,7 +759,7 @@ function listImage(sp) {
   return new Promise(res => c.toBlob(b => res(b), 'image/png'));
 }
 async function saveImages(items) {            // items: [{ name, spec }]
-  const files = []; for (const it of items) files.push(new File([await listImage(it.spec)], it.name.replace(/[^\w\-]+/g, '_') + '.png', { type: 'image/png' }));
+  const files = []; for (const it of items) files.push(new File([await (it.spec.report ? reportImage(it.spec) : listImage(it.spec))], it.name.replace(/[^\w\-]+/g, '_') + '.png', { type: 'image/png' }));
   try { if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files, title: items[0].spec.title }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); await new Promise(r => setTimeout(r, 350)); }
 }
@@ -878,6 +878,66 @@ function bbTab() {
 }
 /* cocokkan baris data ke salesman: szEmployeeId (pasti) bila ada di kedua sisi, selain itu nama tanpa beda huruf besar/kecil (mis. d.pcacec menulis IKHSAN) */
 const sameSal = (r, s) => (r.szEmployeeId != null && s.id != null) ? String(r.szEmployeeId) === String(s.id) : String(r.szname || '').trim().toLowerCase() === String(s.nama || '').trim().toLowerCase();
+/* ── Detail salesman: kartu gambar (ringkasan sales, proses harian, LOB, POM, outlet prioritas) ── */
+const RAGC = { g: '#1b7a3d', y: '#9a5b00', r: '#b3261e' };
+function salSpec(s) {
+  const need = D.hk && D.hk.sisa > 0 ? (s.target - s.akt) / D.hk.sisa : null, rr = D.hk && D.hk.jalan > 0 ? s.akt / D.hk.jalan : null;
+  const ps = (D['d.prosessalesman'] || []).find(r => sameSal(r, s)), rg = (D['d.rangkul'] || []).find(r => sameSal(r, s));
+  const jksN = (D['d.jks'] || []).filter(r => sameSal(r, s)).reduce((a, r) => a + num(r['CR JKS']), 0), cpS = (D['d.caprod'] || []).find(r => sameSal(r, s));
+  const col = r => RAGC[rag(r)], pctC = (a, t, tg) => t > 0 ? { t: pct(a / t), c: col(tg ? a / t / tg : a / t), b: 1 } : '–';
+  const kpis = [
+    { l: 'SALES MTD', v: jt(s.akt), s: `Target ${jt(s.target)} · Ach ${pct(s.ach, 1)}`, c: col(s.pace), n: `pace ${pct(s.pace)} dari time gone` },
+    { l: 'RUN-RATE DIBUTUHKAN', v: need != null ? jt(Math.max(need, 0)) + '/HK' : 'Selesai', s: rr != null ? `aktual ${jt(rr)}/HK` : '', c: need != null && rr != null ? col(rr / Math.max(need, 1)) : '#16222b', n: D.hk ? `${fmt(D.hk.sisa)} HK tersisa` : '' }];
+  if (s.gsC != null) kpis.push({ l: 'GREEN STORE', v: fmt(s.gsN), s: `dari ${fmt(s.gsC)} outlet`, c: '#16222b', n: pct(s.gsP, 1) });
+  if (rg && num(rg['T.Sales']) > 0) kpis.push({ l: 'RANGKUL (BARKUL)', v: jt(rg.Sales), s: `target ${jt(rg['T.Sales'])}`, c: col(num(rg['Ach Sales']) / (D.tg || 1)), n: `Ach ${pct(rg['Ach Sales'])}` });
+  const blocks = [{ kpis }];
+  if (ps) {
+    const rows = []; const add = (lbl, k, d = 1) => { const a = ps['A.' + k], t = ps['T.' + k]; if (a == null && !(t > 0)) return; rows.push([lbl, a != null ? fmt(a, d) : '–', t > 0 ? fmt(t, d) : '–', t > 0 && a != null ? pctC(num(a), num(t), 0) : '–']); };
+    add('PC (produktif call)', 'PC'); add('AC (active call)', 'AC'); add('EC (effective call)', 'EC'); add('ET (effective time, jam)', 'ET'); add('Avg SKU per outlet', 'AvgSKU');
+    if (ps['A.CA'] != null) rows.push([`CA MTD (JKS ${fmt(jksN)})`, fmt(ps['A.CA']), jksN > 0 ? fmt(jksN) : '–', jksN > 0 ? pctC(num(ps['A.CA']), jksN, 0) : '–']);
+    if (cpS && num(cpS['CR JKS']) > 0) rows.push([`CA Prod (JKS ${fmt(cpS['CR JKS'])})`, fmt(cpS['CA Prod']), fmt(cpS['CR JKS']), pctC(num(cpS['CA Prod']), num(cpS['CR JKS']), 0)]);
+    if (rows.length) blocks.push({ title: 'Proses harian (rata-rata mingguan)', cols: [{ h: 'Metrik', w: 0.46, a: 'l' }, { h: 'Aktual', w: 0.18, a: 'r', b: 1 }, { h: 'Target', w: 0.18, a: 'r' }, { h: 'Ach', w: 0.18, a: 'r' }], rows });
+  }
+  const lob = (D['d.salesmanlob'] || []).filter(r => sameSal(r, s) && !['TOTAL', 'GPPJ & GEN', 'GBS & OTHERS'].includes(r.LOB) && num(r.Target) > 0).sort((a, b) => num(a.Ach_TG || a.Ach) - num(b.Ach_TG || b.Ach));
+  if (lob.length) blocks.push({ title: 'Capaian per LOB (warna terhadap time gone)', cols: [{ h: 'LOB', w: 0.4, a: 'l', b: 1 }, { h: 'Aktual (jt)', w: 0.2, a: 'r' }, { h: 'Target (jt)', w: 0.2, a: 'r' }, { h: 'Ach', w: 0.2, a: 'r' }],
+    rows: lob.map(r => [String(r.LOB), jt1(num(r.Actual)), jt1(num(r.Target)), pctC(num(r.Actual), num(r.Target), D.tg)]) });
+  const pm = {}; (D['d.tpom'] || []).filter(r => sameSal(r, s)).forEach(r => { (pm[r.SKU] = pm[r.SKU] || { t: 0, a: 0 }); pm[r.SKU].t += num(r['T.POM']); pm[r.SKU].a += num(r['A.POM']); });
+  const pmr = Object.entries(pm).filter(([, v]) => v.t > 0);
+  if (pmr.length) blocks.push({ title: 'POM per SKU fokus (outlet)', cols: [{ h: 'SKU', w: 0.4, a: 'l', b: 1 }, { h: 'Aktual', w: 0.2, a: 'r' }, { h: 'Target', w: 0.2, a: 'r' }, { h: 'Ach', w: 0.2, a: 'r' }], rows: pmr.map(([k, v]) => [k, fmt(v.a), fmt(v.t), pctC(v.a, v.t, 0)]) });
+  const mine = prioritas(D['d.30pareto'] || []).filter(x => sameSal(x.r, s)).slice(0, 6);
+  if (mine.length) blocks.push({ title: 'Outlet prioritas (MTD di bawah rencana)', cols: [{ h: 'Outlet', w: 0.46, a: 'l', b: 1 }, { h: 'MTD (jt)', w: 0.18, a: 'r' }, { h: 'Rencana (jt)', w: 0.18, a: 'r' }, { h: 'Gap (jt)', w: 0.18, a: 'r' }], rows: mine.map(x => [String(x.r['Nama Pelanggan']).trim(), jt1(x.a), jt1(x.t), { t: '▼ ' + jt1(Math.abs(x.gap)), c: '#b3261e' }]) });
+  return { title: `Detail Salesman · ${s.nama}`, sub: `Tim ${s.tim} · MTD s.d. ${asOfLabel()} · time gone ${pct(D.tg, 0)}`, blocks, report: true };
+}
+function reportImage(sp) {
+  const W = 1080, pad = 28, inner = W - pad * 2, dpr = 2, rh = 40, hh = 40, F = 'system-ui,"Segoe UI",Roboto,Arial,sans-serif';
+  const brand = (getComputedStyle(document.documentElement).getPropertyValue('--brand') || '').trim() || '#1d6b43';
+  let H = 118; sp.blocks.forEach(b => { H += b.kpis ? 150 : 40 + hh + b.rows.length * rh + 22; }); H += 70;
+  const c = document.createElement('canvas'); c.width = W * dpr; c.height = H * dpr; const x = c.getContext('2d'); x.scale(dpr, dpr); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+  x.fillStyle = brand; x.fillRect(0, 0, W, 10); x.textBaseline = 'alphabetic';
+  x.fillStyle = '#16222b'; x.font = `700 32px ${F}`; x.fillText(sp.title, pad, 56); x.fillStyle = '#5b6770'; x.font = `400 20px ${F}`; x.fillText(sp.sub, pad, 88);
+  const fit = (t, mw) => { t = String(t ?? ''); if (x.measureText(t).width <= mw) return t; while (t.length > 1 && x.measureText(t + '…').width > mw) t = t.slice(0, -1); return t + '…'; };
+  let y = 118;
+  sp.blocks.forEach(b => {
+    if (b.kpis) {
+      const n = b.kpis.length, g = 14, w = (inner - g * (n - 1)) / n;
+      b.kpis.forEach((k, i) => { const bx = pad + i * (w + g); x.fillStyle = '#f3f6f4'; x.fillRect(bx, y, w, 130); x.strokeStyle = '#d5ddd8'; x.strokeRect(bx, y, w, 130);
+        x.textAlign = 'left'; x.fillStyle = '#5b6770'; x.font = `600 15px ${F}`; x.fillText(fit(k.l, w - 20), bx + 12, y + 26);
+        x.fillStyle = k.c || '#16222b'; x.font = `700 ${n > 3 ? 30 : 36}px ${F}`; x.fillText(fit(k.v, w - 20), bx + 12, y + 68);
+        x.fillStyle = '#16222b'; x.font = `400 16px ${F}`; x.fillText(fit(k.s, w - 20), bx + 12, y + 96); x.fillStyle = '#5b6770'; x.font = `400 15px ${F}`; x.fillText(fit(k.n, w - 20), bx + 12, y + 118); });
+      y += 150; return;
+    }
+    x.textAlign = 'left'; x.fillStyle = '#16222b'; x.font = `700 21px ${F}`; x.fillText(b.title, pad, y + 26); y += 40;
+    const xs = []; let acc = pad; b.cols.forEach(cl => { xs.push(acc); acc += cl.w * inner; });
+    x.fillStyle = brand; x.fillRect(pad, y, inner, hh);
+    const put = (t, i, yy, al, colr, font) => { const cl = b.cols[i], mw = cl.w * inner - 20; x.font = font; x.fillStyle = colr; x.textAlign = al === 'r' ? 'right' : 'left'; x.fillText(fit(t, mw), al === 'r' ? xs[i] + cl.w * inner - 10 : xs[i] + 10, yy); };
+    b.cols.forEach((cl, i) => put(cl.h, i, y + 27, cl.a, '#fff', `700 17px ${F}`));
+    b.rows.forEach((r, ri) => { const ry = y + hh + ri * rh; if (ri % 2) { x.fillStyle = '#f3f6f4'; x.fillRect(pad, ry, inner, rh); }
+      r.forEach((cell, i) => { const o = typeof cell === 'object' && cell ? cell : { t: cell }; put(o.t, i, ry + 27, b.cols[i].a, o.c || '#16222b', `${(o.b || b.cols[i].b) ? 700 : 400} 18px ${F}`); }); });
+    x.strokeStyle = '#d5ddd8'; x.lineWidth = 1; x.strokeRect(pad, y, inner, hh + b.rows.length * rh); y += hh + b.rows.length * rh + 22;
+  });
+  x.textAlign = 'left'; x.fillStyle = '#5b6770'; x.font = `400 16px ${F}`; x.fillText('Warna Ach: hijau ≥ time gone, kuning mendekati, merah di bawah', pad, H - 34); x.fillText('Source Data: Insight Depo SAMOne+', pad, H - 12);
+  return new Promise(res => c.toBlob(b => res(b), 'image/png'));
+}
 function detail(sales) {
   const s = sales.find(x => x.nama === selSales);
   if (!s) return panel('Detail per salesman', 'd.performance', empty('Tidak ada salesman.'));
@@ -901,6 +961,7 @@ function detail(sales) {
   const mine = prioritas(D['d.30pareto'] || []).filter(x => sameSal(x.r, s)).slice(0, 6);
   return panel('Detail per salesman', 'd.performance · d.salesmanlob · d.tpom · d.rangkul · d.pcacec · d.30pareto',
     `<div class="chips" role="group" aria-label="Pilih salesman">${sales.map(x => `<button type="button" data-sel2="${esc(x.nama)}" aria-pressed="${x.nama === selSales}" title="${esc(x.nama)}" aria-label="${esc(x.nama)}">${esc(shortNm(x.nama))}</button>`).join('')}</div>
+    <div class="chips">${imgBtn('sal', 'Simpan gambar ' + esc(shortNm(s.nama)))}${imgBtn('salall', 'Simpan gambar semua salesman')}</div>
     <div class="grid g2"><div>
      <div class="cols" style="margin-bottom:8px">
       <div class="panel kpi ${rag(s.pace)}"><div class="lbl">Sales MTD · Tim ${esc(s.tim)}</div><div class="val">${jt(s.akt)}</div><div class="sm">Target ${jt(s.target)} · Ach ${pct(s.ach, 1)} · pace ${pct(s.pace)}</div></div>
@@ -1100,7 +1161,8 @@ function render() {
   app.querySelectorAll('[data-img]').forEach(b => b.onclick = async () => {
     const orig = b.innerHTML; b.disabled = true; b.textContent = 'Membuat gambar…';
     try {
-      if (b.dataset.img === 'par') { const P = D['d.30pareto'] || [], nms = selPareto === 'Semua' ? [...new Set(P.map(r => r.szname))].sort() : [selPareto]; await saveImages(nms.map(n => ({ name: 'Pareto30_' + n, spec: parSpec(P, n) }))); }
+      if (b.dataset.img === 'sal' || b.dataset.img === 'salall') { const L = D.sales.filter(x => b.dataset.img === 'salall' || x.nama === selSales); await saveImages(L.map(x => ({ name: 'Detail_' + x.nama, spec: salSpec(x) }))); }
+      else if (b.dataset.img === 'par') { const P = D['d.30pareto'] || [], nms = selPareto === 'Semua' ? [...new Set(P.map(r => r.szname))].sort() : [selPareto]; await saveImages(nms.map(n => ({ name: 'Pareto30_' + n, spec: parSpec(P, n) }))); }
       else { const R = D['d.projprog'] || [], nms = selProjSal === 'Semua' ? [...new Set(R.filter(r => r.Project === selProj).map(r => r.Salesman).filter(Boolean))].sort() : [selProjSal]; await saveImages(nms.map(n => ({ name: selProj + '_' + n, spec: projSpec(R, selProj, n) }))); }
     } finally { b.disabled = false; b.innerHTML = orig; }
   });
