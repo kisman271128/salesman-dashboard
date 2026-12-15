@@ -1115,6 +1115,38 @@ function projSpec(R, proj, nm) {
     cols: [{ h: 'Outlet', w: hasQ ? 0.3 : 0.4, a: 'l', b: 1 }, { h: 'JKS', w: hasQ ? 0.12 : 0.13, a: 'l' }, { h: 'Target MTD', w: hasQ ? 0.14 : 0.13, a: 'r' }, { h: 'Aktual', w: hasQ ? 0.1 : 0.11, a: 'r', b: 1 }, { h: 'Ach', w: hasQ ? 0.08 : 0.09, a: 'r' }, { h: 'Gap MTD', w: hasQ ? 0.13 : 0.14, a: 'r' }].concat(hasQ ? [{ h: 'Gap QRT', w: 0.13, a: 'r' }] : []),
     rows: rows.map(x => { const r = x.r, a = num(r['A.MTD']), t = num(r['T.MTD']); return [String(r['Nama Pelanggan']).trim(), r.JKS || '-', v(t), v(a), t > 0 ? pct(a / t) : '–', sg(x.gap)].concat(hasQ ? [sg(num(r.Gap_Qrt))] : []); }) };
 }
+/* ── Diagnosa › Project: reward program = catatan mekanisme (Project_Def kolom O) + progres Ach terhadap 100% ── */
+/* estimasi reward bila Ach 100%: dibaca dari catatan (pola "X% dari nilai aktual ... bulanan/kuartal" dan "kelipatan N dus ... bonus M dus"); bukan reward sebenarnya */
+function rwParse(cat, defPer) {
+  const out = { pcts: [], bonus: null }, b = cat.match(/kelipatan\s+(\d+(?:[.,]\d+)?)\s*(dus|pcs|unit)?[\s\S]*?bonus\s+(\d+(?:[.,]\d+)?)\s*(dus|pcs|unit)?/i);
+  if (b) out.bonus = { step: parseFloat(b[1].replace(',', '.')), per: parseFloat(b[3].replace(',', '.')), unit: b[4] || b[2] || 'dus' };
+  const t = cat.replace(/maksimal\s+\d+\s*%/gi, '').replace(/(>=|≥)\s*\d+\s*%/g, ''), re = /(\d+(?:[.,]\d+)?)\s*%/g, ms = [...t.matchAll(re)];
+  ms.forEach((m, i) => { const seg = t.slice(m.index, i + 1 < ms.length ? ms[i + 1].index : t.length), k = seg.match(/bulan|kuartal|quartal/i); out.pcts.push({ r: parseFloat(m[1].replace(',', '.')), per: k ? (/bulan/i.test(k[0]) ? 'bulan' : 'kuartal') : defPer }); });
+  return out;
+}
+function projReward(R, proj) {
+  const rows = R.filter(r => r.Project === proj), r0 = rows[0] || {}, cat = String(r0.RwCatatan || '').trim();
+  if (!cat) return '';
+  const kuartal = r0.Periode === 'Kuartal', dus = r0.Satuan === 'Unit', sum = k => rows.reduce((q, r) => q + num(r[k]), 0), am = sum('A.MTD'), tm = sum('T.MTD');
+  const nd = v => dus ? fmt(v) + ' dus' : jt(v), card = (l, v, sm, tone) => `<div class="panel kpi ${tone}"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sm">${sm}</div></div>`;
+  const grp = (nm, a, t, proy) => { const ach = a / t, achP = proy / t, need = Math.max(0, t - a);
+    return `<div class="cols" style="margin-bottom:6px">` + card('Ach ' + nm, pct(ach, 1), `${nd(a)} dari ${nd(t)}`, rag(ach / (D.tg || 1)))
+      + card('Proyeksi akhir ' + nm, pct(achP, 1), `perkiraan ${nd(proy)}`, achP >= 1 ? 'g' : achP >= 0.9 ? 'y' : 'r')
+      + card('Sisa ke 100% ' + nm, need > 0 ? nd(need) : 'Tercapai', need > 0 ? (D.hk ? fmt(D.hk.sisa) + ' HK tersisa' : '') : 'target terpenuhi', need > 0 ? 'y' : 'g') + `</div>`; };
+  let body = `<div class="note" style="font-size:13px;margin-bottom:8px">${esc(cat)}</div>`;
+  if (tm > 0) body += grp('bulan', am, tm, D.tg > 0 ? am / D.tg : am);
+  if (kuartal) { const aq = sum('A.QRT'), tq = sum('T.Qrt'); if (tq > 0) body += grp('kuartal', aq, tq, (aq - am) + (D.tg > 0 ? am / D.tg : am)); }
+  const rp = rwParse(cat, kuartal ? 'kuartal' : 'bulan'), est = [], tq = sum('T.Qrt');
+  const vm = sum('V.MTD'), vq = sum('V.QRT'), aq = sum('A.QRT'), hasV = vm > 0 || vq > 0;
+  const baseM = hasV ? (am > 0 ? vm / am * tm : 0) : tm, baseQ = hasV ? (aq > 0 ? vq / aq * tq : 0) : tq;
+  rp.pcts.forEach(x => { const base = x.per === 'bulan' ? baseM : baseQ; if (base > 0) est.push({ l: 'Estimasi reward ' + x.per, v: base * x.r / 100, sm: `${fmt(x.r, x.r % 1 ? 2 : 0)}% × ${jt(base)}` + (hasV ? ' (nilai = harga rata-rata/dus × target dus)' : '') }); });
+  const tot = est.reduce((q, x) => q + x.v, 0);
+  let extra = '';
+  if (est.length) extra = `<div class="cols" style="margin-top:6px">${est.map(x => card(x.l, jt(x.v), x.sm, '')).join('')}${est.length > 1 ? card('Total estimasi', jt(tot), 'bulan + kuartal', 'g') : ''}</div>`;
+  else if (rp.bonus) { const tt = kuartal && tq > 0 ? tq : tm, n = Math.floor(tt / rp.bonus.step) * rp.bonus.per; extra = `<div class="cols" style="margin-top:6px">${card('Estimasi bonus', fmt(n) + ' ' + rp.bonus.unit, `target ${fmt(tt)} ${rp.bonus.unit} ÷ kelipatan ${fmt(rp.bonus.step)}`, 'g')}</div>`; }
+  if (extra) body += extra + `<div class="note" style="margin-top:4px">Estimasi dengan asumsi Ach program 100% (untuk gambaran potensi), bukan nilai reward sebenarnya.</div>`;
+  return panel(`Reward · ${esc(proj)}`, '', body);
+}
 /* ── Diagnosa › Project ── */
 function projectTab() {
   const R = D['d.projprog']; if (!R) return panel('Project', 'd.projprog', empty(miss('d.projprog')));
@@ -1132,6 +1164,7 @@ function projectTab() {
   const shown = showAllProj ? rows : rows.slice(0, 10);
   const row = x => { const r = x.r, a = num(r['A.MTD']), t = num(r['T.MTD']); return `<tr><td><b>${esc(String(r['Nama Pelanggan']).trim())}</b><br><span class="note">${esc(r.Salesman || '-')} · ${esc(r.JKS || '-')}</span></td><td class="r">${v(t)}</td><td class="r">${v(a)}</td><td class="r">${t > 0 ? pill(a / t / D.tg, pct(a / t)) : '–'}</td><td class="r dn">${x.gap < 0 ? '−' + v(Math.abs(x.gap)) : '+' + v(x.gap)}</td><td class="r">${(selProj === 'PACE' || r.Periode === 'Bulanan') ? '–' : (num(r.Gap_Qrt) < 0 ? '−' + v(Math.abs(num(r.Gap_Qrt))) : '+' + v(num(r.Gap_Qrt)))}</td></tr>`; };
   return `<div class="gm" style="margin-bottom:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">${cards}</div>`
+    + projReward(R, selProj)
     + panel(`${esc(selProj)} · outlet dengan gap terbesar`, `d.projprog · satuan ${u === 'dus' ? 'dus (SalesUnit)' : 'juta rupiah (NetSalesPKD, ex SEASONAL)'} · pill = capaian ÷ time gone`,
       `<div class="chips" role="group" aria-label="Filter salesman">${['Semua', ...psals].map(n => `<button type="button" data-psal="${esc(n)}" aria-pressed="${n === selProjSal}" title="${esc(n)}" aria-label="${esc(n)}">${esc(shortNm(n))}</button>`).join('')}</div><div class="chips">${imgBtn('proj', selProjSal === 'Semua' ? 'Simpan gambar semua salesman' : 'Simpan gambar ' + esc(shortNm(selProjSal)))}</div>` +
       `<div class="scroll"><table><tr><th>Outlet</th><th class="r">Target MTD</th><th class="r">Aktual</th><th class="r">Ach</th><th class="r">Gap MTD</th><th class="r">Gap QRT</th></tr>${shown.map(row).join('')}</table></div>` + moreBtn(showAllProj, rows.length, 'proj'));
