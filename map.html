@@ -1136,6 +1136,15 @@ function projSpec(R, proj, nm) {
     cols: [{ h: 'Outlet', w: hasQ ? 0.3 : 0.4, a: 'l', b: 1 }, { h: 'JKS', w: hasQ ? 0.12 : 0.13, a: 'l' }, { h: 'Target MTD', w: hasQ ? 0.14 : 0.13, a: 'r' }, { h: 'Aktual', w: hasQ ? 0.1 : 0.11, a: 'r', b: 1 }, { h: 'Ach', w: hasQ ? 0.08 : 0.09, a: 'r' }, { h: 'Gap MTD', w: hasQ ? 0.13 : 0.14, a: 'r' }].concat(hasQ ? [{ h: 'Gap QRT', w: 0.13, a: 'r' }] : []),
     rows: rows.map(x => { const r = x.r, a = num(r['A.MTD']), t = num(r['T.MTD']); return [String(r['Nama Pelanggan']).trim(), r.JKS || '-', v(t), v(a), t > 0 ? pct(a / t) : '–', sg(x.gap)].concat(hasQ ? [sg(num(r.Gap_Qrt))] : []); }) };
 }
+/* program dengan peserta <= 25 outlet: satu gambar untuk semua salesman, urut nama salesman lalu gap terbesar */
+function projSpecAll(R, proj) {
+  const u = (R.find(r => r.Project === proj) || {}).Satuan === 'Unit' ? 'dus' : 'jt', v = x => u === 'dus' ? fmt(x) : fmt(num(x) / 1e6, 1);
+  const rows = R.filter(r => r.Project === proj && r.Salesman).map(r => ({ r, gap: num(r.Gap_MTD) })).sort((a, b) => String(a.r.Salesman).localeCompare(String(b.r.Salesman)) || a.gap - b.gap);
+  const sg = x => (x < 0 ? '▼ ' : '▲ ') + v(Math.abs(x)); const hasQ = proj !== 'PACE' && !rows.some(x => x.r.Periode === 'Bulanan');
+  return { title: `Program ${proj} · semua salesman`, sub: `MTD s.d. ${asOfLabel()} · satuan ${u === 'dus' ? 'dus' : 'juta rupiah'} · urut nama salesman, gap MTD terbesar`, foot: `Time gone ${pct(D.tg, 0)} · ${rows.length} outlet program`,
+    cols: [{ h: 'Salesman', w: 0.16, a: 'l', b: 1 }, { h: 'Outlet', w: hasQ ? 0.25 : 0.33, a: 'l', b: 1 }, { h: 'JKS', w: 0.11, a: 'l' }, { h: 'Target MTD', w: 0.12, a: 'r' }, { h: 'Aktual', w: 0.09, a: 'r', b: 1 }, { h: 'Ach', w: 0.07, a: 'r' }, { h: 'Gap MTD', w: 0.12, a: 'r' }].concat(hasQ ? [{ h: 'Gap QRT', w: 0.12, a: 'r' }] : []),
+    rows: rows.map(x => { const r = x.r, a = num(r['A.MTD']), t = num(r['T.MTD']); return [shortNm(String(r.Salesman)), String(r['Nama Pelanggan']).trim(), r.JKS || '-', v(t), v(a), t > 0 ? pct(a / t) : '–', sg(x.gap)].concat(hasQ ? [sg(num(r.Gap_Qrt))] : []); }) };
+}
 /* ── Diagnosa › Project: reward program = catatan mekanisme (Project_Def kolom O) + progres Ach terhadap 100% ── */
 /* estimasi reward bila Ach 100%: dibaca dari catatan (pola "X% dari nilai aktual ... bulanan/kuartal" dan "kelipatan N dus ... bonus M dus"); bukan reward sebenarnya */
 function rwParse(cat, defPer) {
@@ -1269,7 +1278,8 @@ function render() {
       if (b.dataset.img === 'dap') { const R = D['d.dap'] || [], nms = dapSal === 'Semua' ? [...new Set(R.map(r => r.szname))].sort().filter(n => dapRows(R, dapDay, dapWk, n).length) : [dapSal]; await saveImages(nms.map(n => ({ name: 'DAP_' + dapDay + '_' + n, spec: dapSpec(R, dapDay, dapWk, n) }))); }
       else if (b.dataset.img === 'sal' || b.dataset.img === 'salall') { const L = D.sales.filter(x => b.dataset.img === 'salall' || x.nama === selSales); await saveImages(L.map(x => ({ name: 'Detail_' + x.nama, spec: salSpec(x) }))); }
       else if (b.dataset.img === 'par') { const P = D['d.30pareto'] || [], nms = selPareto === 'Semua' ? [...new Set(P.map(r => r.szname))].sort() : [selPareto]; await saveImages(nms.map(n => ({ name: 'Pareto30_' + n, spec: parSpec(P, n) }))); }
-      else { const R = D['d.projprog'] || [], nms = selProjSal === 'Semua' ? [...new Set(R.filter(r => r.Project === selProj).map(r => r.Salesman).filter(Boolean))].sort() : [selProjSal]; await saveImages(nms.map(n => ({ name: selProj + '_' + n, spec: projSpec(R, selProj, n) }))); }
+      else if (selProjSal === 'Semua' && (D['d.projprog'] || []).filter(r => r.Project === selProj && r.Salesman).length <= 25) { await saveImages([{ name: selProj + '_semua', spec: projSpecAll(D['d.projprog'], selProj) }]); }
+      else { const R = D['d.projprog'] || [], nms = selProjSal === 'Semua' ?[...new Set(R.filter(r => r.Project === selProj).map(r => r.Salesman).filter(Boolean))].sort() : [selProjSal]; await saveImages(nms.map(n => ({ name: selProj + '_' + n, spec: projSpec(R, selProj, n) }))); }
     } finally { b.disabled = false; b.innerHTML = orig; }
   });
   app.querySelectorAll('[data-fil]').forEach(b => b.onclick = () => { selFilter = b.dataset.fil; render(); });
