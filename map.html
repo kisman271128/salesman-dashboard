@@ -296,7 +296,7 @@ const WORKER_URL = 'https://depo-tanjung-api.kisman-pidu.workers.dev';
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const OLAP_NS = ['d.dashboard','d.performance','d.depoproses','d.salesmanlob','d.tsales','d.HK','d.soharian','d.pcacec','d.tpom','d.30pareto','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod','d.typecat'];
 const NS = ['d.dashboard','d.performance','d.depoproses','d.HK','d.soharian','d.salesmanlob','d.tpom','d.30pareto','d.pcacec','d.rangkul','d.eccatrend','d.prosessalesman','d.jks','d.caprod','d.typecat'];
-const NEWNS = ['d.pareto_outlet','d.pareto_sku','d.projprog','d.weekly_channel','d.stok_ao','d.trendweek','d.building_block','d.pareto_tgt','d.dap'];
+const NEWNS = ['d.pareto_outlet','d.pareto_sku','d.projprog','d.weekly_channel','d.stok_ao','d.trendweek','d.building_block','d.pareto_tgt','d.dap','d.sales_harian'];
 NS.push(...NEWNS); OLAP_NS.push(...NEWNS);
 const PAGES = [
   ['ringkasan','Ringkasan','M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
@@ -721,6 +721,41 @@ function initTren() {
     ec.querySelectorAll('[data-v]').forEach(v => { v.hidden = v.dataset.v !== b.dataset.m; const w = v.querySelector('.tc'); if (!v.hidden && w) w._show(); });
   }));
 }
+/* ── Tren › Sales Harian: Tgt, BE, SO, DO per salesman per tanggal; BE = SO yang harus dicari per tanggal sisa (d.sales_harian, sales_harian.py) ── */
+let shSal = 'Depo';
+function shData(nm) {
+  const R = D['d.sales_harian'] || [], sel = R.filter(r => nm === 'Depo' || r.szname === nm), sm = sel.filter(r => r.tipe === 'ringkas'), by = {};
+  sel.filter(r => r.tipe === 'hari').forEach(r => { const b = by[r.tgl] || (by[r.tgl] = { tgl: r.tgl, tgt: null, so: null, do: null, be: null }); ['tgt', 'so', 'do', 'be'].forEach(k => { if (r[k] != null) b[k] = (b[k] || 0) + num(r[k]); }); });
+  const S = k => sm.reduce((q, r) => q + num(r[k]), 0), days = Object.values(by).sort((a, b) => a.tgl < b.tgl ? -1 : 1);
+  return { days, sum: { target: S('target'), doMtd: S('do_mtd'), pend: S('so_pending'), need: S('need'), n: sm.length ? Math.max(...sm.map(r => num(r.hari_sisa))) : 0, last: (sm[0] || {}).so_terakhir, nogap: S('outlet_tanpa_sisa') } };
+}
+function shRowsFmt(x) {
+  const d = new Date(x.tgl + 'T00:00:00'), has = x.so != null, gap = has ? x.so - (x.tgt || 0) : null, r = has && x.tgt > 0 ? x.so / x.tgt : null;
+  return { lbl: d.getDate() + ' ' + BLN[d.getMonth()], tgt: x.tgt != null ? fmt(x.tgt / 1e6, 1) : '–', be: x.be != null ? fmt(x.be / 1e6, 1) : '–', so: has ? fmt(x.so / 1e6, 1) : '–',
+    gap: has ? (gap >= 0 ? '+' : '−') + fmt(Math.abs(gap) / 1e6, 1) : '–', gapUp: gap != null && gap >= 0, r, do: x.do != null ? fmt(x.do / 1e6, 1) : '–' };
+}
+function shSpec(nm) {
+  const { days, sum } = shData(nm), t = days.reduce((q, x) => ({ tgt: q.tgt + (x.tgt || 0), so: q.so + (x.so || 0), do: q.do + (x.do || 0), be: q.be + (x.be || 0) }), { tgt: 0, so: 0, do: 0, be: 0 });
+  const tot = ['Total', fmt(t.tgt / 1e6, 1), fmt(t.be / 1e6, 1), fmt(t.so / 1e6, 1), (t.so - t.tgt >= 0 ? '+' : '−') + fmt(Math.abs(t.so - t.tgt) / 1e6, 1), t.tgt > 0 ? pct(t.so / t.tgt) : '–', fmt(t.do / 1e6, 1)];
+  return { sum: true, title: `Sales Harian · ${nm === 'Depo' ? 'Depo Tanjung' : nm}`, sub: `s.d. ${asOfLabel()} · juta rupiah · BE = SO yang harus dicari per tanggal (SO tiba H+2)`, foot: `Sisa kebutuhan ${fmt(sum.need / 1e6, 1)} jt = Target ${fmt(sum.target / 1e6, 1)} − DO ${fmt(sum.doMtd / 1e6, 1)} − SO dalam perjalanan ${fmt(sum.pend / 1e6, 1)}`,
+    cols: [{ h: 'Tanggal', w: 0.14, a: 'l', b: 1 }, { h: 'Tgt', w: 0.14, a: 'r' }, { h: 'BE', w: 0.15, a: 'r', b: 1 }, { h: 'SO', w: 0.14, a: 'r' }, { h: 'Gap SO', w: 0.15, a: 'r' }, { h: 'Ach SO', w: 0.14, a: 'r' }, { h: 'DO', w: 0.14, a: 'r' }],
+    rows: [tot].concat(days.map(x => { const f = shRowsFmt(x); return [f.lbl, f.tgt, f.be, f.so, f.gap, f.r != null ? pct(f.r) : '–', f.do]; })) };
+}
+function salesHarianTab() {
+  const R = D['d.sales_harian']; if (!R) return panel('Sales Harian', 'd.sales_harian', empty(miss('d.sales_harian')));
+  const names = [...new Set(R.filter(r => r.tipe === 'ringkas').map(r => r.szname))].sort();
+  if (shSal !== 'Depo' && !names.includes(shSal)) shSal = 'Depo';
+  const { days, sum } = shData(shSal), t = days.reduce((q, x) => ({ tgt: q.tgt + (x.tgt || 0), so: q.so + (x.so || 0), do: q.do + (x.do || 0), be: q.be + (x.be || 0) }), { tgt: 0, so: 0, do: 0, be: 0 });
+  const row = x => { const f = shRowsFmt(x); return `<tr><td><b>${f.lbl}</b></td><td class="r">${f.tgt}</td><td class="r"><b>${f.be}</b></td><td class="r">${f.so}</td><td class="r ${f.gapUp ? 'up' : 'dn'}">${f.gap}</td><td class="r">${f.r != null ? pill(f.r, pct(f.r)) : '–'}</td><td class="r">${f.do}</td></tr>`; };
+  const rt = t.tgt > 0 ? t.so / t.tgt : 0, last = sum.last ? new Date(sum.last + 'T00:00:00') : null;
+  const tot = `<tr class="tot"><td>Total</td><td class="r">${fmt(t.tgt / 1e6, 1)}</td><td class="r">${fmt(t.be / 1e6, 1)}</td><td class="r">${fmt(t.so / 1e6, 1)}</td><td class="r ${t.so - t.tgt >= 0 ? 'up' : 'dn'}">${t.so - t.tgt >= 0 ? '+' : '−'}${fmt(Math.abs(t.so - t.tgt) / 1e6, 1)}</td><td class="r">${pill(rt, pct(rt))}</td><td class="r">${fmt(t.do / 1e6, 1)}</td></tr>`;
+  const kp = (l, v, sm, tone) => `<div class="panel kpi ${tone}"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sm">${sm}</div></div>`;
+  const cards = `<div class="cols" style="margin-bottom:8px">${kp('Sisa kebutuhan SO', jt(sum.need), `Target ${jt(sum.target)} − DO ${jt(sum.doMtd)} − SO jalan ${jt(sum.pend)}`, sum.need > 0 ? 'y' : 'g')}${kp('BE rata-rata per hari', sum.n > 0 ? jt(sum.need / sum.n) : '–', `${sum.n} hari SO tersisa${last ? ' s.d. ' + last.getDate() + ' ' + BLN[last.getMonth()] : ''}`, '')}</div>`;
+  return panel('Sales Harian · Tgt, BE, SO, DO', 'd.sales_harian · juta rupiah · ALL GROUP ex SEASONAL · BE = SO yang harus dicari per tanggal agar target tercapai',
+    `<div class="chips" role="group" aria-label="Pilih salesman">${['Depo', ...names].map(n => `<button type="button" data-shs="${esc(n)}" aria-pressed="${n === shSal}" title="${esc(n)}">${esc(n === 'Depo' ? 'Depo' : shortNm(n))}</button>`).join('')}</div><div class="chips">${imgBtn('sh', 'Simpan gambar ' + (shSal === 'Depo' ? 'depo' : esc(shortNm(shSal))))}</div>` + cards
+    + `<div class="scroll tall"><table class="tight"><tr><th>Tanggal</th><th class="r">Tgt</th><th class="r">BE</th><th class="r">SO</th><th class="r">Gap SO</th><th class="r">Ach SO</th><th class="r">DO</th></tr>${tot}${days.map(row).join('')}</table></div>`
+    + `<div class="note" style="margin-top:8px">SO tanggal D menjadi DO 2 hari kerja kemudian (hanya Minggu yang dilewati), jadi SO ${last ? 'setelah ' + last.getDate() + ' ' + BLN[last.getMonth()] : 'akhir bulan'} jatuh ke bulan depan. SO dalam perjalanan dianggap 100% menjadi DO. BE dibagi menurut gap target outlet dan sisa kunjungan JKS (siklus 1&amp;3 dan 2&amp;4)${sum.nogap > 0 ? '; ' + sum.nogap + ' outlet bergap tidak punya sisa kunjungan' : ''}.</div>`);
+}
 function pTren() {
   const days = D.days;
   if (!days.length) return panel('Trend harian', 'd.soharian', empty(miss('d.soharian')));
@@ -731,6 +766,7 @@ function pTren() {
   const tot = `<tr class="tot"><td>Total</td><td class="r">${fmt(tT / 1e6, 1)}</td><td class="r">${fmt(tS / 1e6, 1)}</td><td class="r">${tS - tT >= 0 ? '+' : ''}${fmt((tS - tT) / 1e6, 1)}</td><td class="r">${pill(rt, pct(rt))}</td><td class="r">${fmt(tD / 1e6, 1)}</td></tr>`;
   return { tabs: [
     { id: 'harian', label: 'Harian', html: `<div class="stk">` + panel('Sales Order &amp; Delivery harian', 'd.soharian · garis putus = target harian', dailyChart()) + panel('Tabel harian', 'Juta rupiah · Gap dan Ach dihitung dari Sales Order', `<div class="scroll"><table><tr><th>Tanggal</th><th class="r">Target</th><th class="r">SO</th><th class="r">Gap SO</th><th class="r">Ach SO</th><th class="r">DO</th></tr>${tot}${rows}</table></div>`) + `</div>` },
+    { id: 'saleshari', label: 'Sales Harian', html: salesHarianTab() },
     { id: 'proses', label: 'EC & CA', html: `<div class="stk">` + ecCard() + caCard() + `</div>` },
     { id: 'mingguan', label: 'Mingguan', html: weekTab() }
   ] };
@@ -1270,12 +1306,14 @@ function render() {
     try { await saveImages([{ name: 'DAP_' + dapDay + '_' + n, spec: dapSpec(R, dapDay, dapWk, n), text: dapInsight(R, dapDay, dapWk, n) }]); } finally { b.disabled = false; b.innerHTML = orig; } });
   app.querySelectorAll('[data-dapd]').forEach(b => b.onclick = () => { dapDay = b.dataset.dapd; render(); });
   app.querySelectorAll('[data-dapw]').forEach(b => b.onclick = () => { dapWk = b.dataset.dapw; render(); });
+  app.querySelectorAll('[data-shs]').forEach(b => b.onclick = () => { shSal = b.dataset.shs; render(); });
   app.querySelectorAll('[data-daps]').forEach(b => b.onclick = () => { dapSal = b.dataset.daps; render(); });
   app.querySelectorAll('[data-psal]').forEach(b => b.onclick = () => { selProjSal = b.dataset.psal; showAllProj = false; render(); });
   app.querySelectorAll('[data-img]').forEach(b => b.onclick = async () => {
     const orig = b.innerHTML; b.disabled = true; b.textContent = 'Membuat gambar…';
     try {
       if (b.dataset.img === 'dap') { const R = D['d.dap'] || [], nms = dapSal === 'Semua' ? [...new Set(R.map(r => r.szname))].sort().filter(n => dapRows(R, dapDay, dapWk, n).length) : [dapSal]; await saveImages(nms.map(n => ({ name: 'DAP_' + dapDay + '_' + n, spec: dapSpec(R, dapDay, dapWk, n) }))); }
+      else if (b.dataset.img === 'sh') { await saveImages([{ name: 'SalesHarian_' + shSal, spec: shSpec(shSal) }]); }
       else if (b.dataset.img === 'sal' || b.dataset.img === 'salall') { const L = D.sales.filter(x => b.dataset.img === 'salall' || x.nama === selSales); await saveImages(L.map(x => ({ name: 'Detail_' + x.nama, spec: salSpec(x) }))); }
       else if (b.dataset.img === 'par') { const P = D['d.30pareto'] || [], nms = selPareto === 'Semua' ? [...new Set(P.map(r => r.szname))].sort() : [selPareto]; await saveImages(nms.map(n => ({ name: 'Pareto30_' + n, spec: parSpec(P, n) }))); }
       else if (selProjSal === 'Semua' && (D['d.projprog'] || []).filter(r => r.Project === selProj && r.Salesman).length <= 25) { await saveImages([{ name: selProj + '_semua', spec: projSpecAll(D['d.projprog'], selProj) }]); }
