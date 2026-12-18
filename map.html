@@ -513,20 +513,22 @@ function alertsHtml(al) {
     ${x.gap != null ? `<div class="tg">Total Gap: ${jt(x.gap)}</div>` : ''}<div class="dv"></div><a class="lk" href="#${x.page}" data-page="${x.page}" data-go="${x.go}">${x.link} →</a></div>`).join('');
 }
 /* ── Ringkasan: spec gambar Per Principle dan Produktivitas (dibagikan lewat saveImages) ── */
-/* BE per principle: ALL GROUP dari sheet BE (d.building_block.be_principle); GSJ = 0; ABBOTT dan FLORA = proyeksi tren berjalan (aktual ÷ time gone) dibatasi maksimal rata-rata 3 bulan (3LM); lainnya tanpa BE */
-const BE_TREN = ['ABBOTT', 'FLORA'];
+/* BE per principle: sheet BE (GPPJ, GEN, GBS, MBR, RANS, HGJ); GSJ = 0; QI, ABBOTT, FLORA = maksimal pencapaian bulanan 3 bulan terakhir; ALL NG + Seasonal = maksimal 3 bulan gabungan QI+ABBOTT+FLORA+Seasonal (d.building_block) */
 function beOf(n) {
   const b = (D['d.building_block'] || [])[0]; if (!b) return null;
+  if (n === 'ALL GROUP') return b.be_total != null ? num(b.be_total) : null;
+  if (n === 'ALL NG + Seasonal') return b.be_ng_seasonal != null ? num(b.be_ng_seasonal) : null;
   if (n === 'TOTAL DEPO') { let t = null; D.lobs.forEach(l => { const v = beOf(l.LOB); if (v != null) t = (t || 0) + v; }); return t; }
   const v = (b.be_principle || {})[n]; if (v != null) return num(v);
-  if (n === 'GSJ') return 0;
-  if (BE_TREN.includes(n)) { const l = D.lobs.find(x => x.LOB === n); return l ? Math.min(D.tg > 0 ? num(l.Actual) / D.tg : num(l.Actual), num(l['3LM'])) : null; }
-  return null;
+  return n === 'GSJ' ? 0 : null;
 }
+const rprExtra = () => { const R = D['d.dashboard'] || [], g = R.find(r => r.LOB === 'ALL GROUP'), n = R.find(r => r.LOB === 'ALL Non GROUP');
+  const ng = g && n ? (() => { const o = {}; ['LY', '3LM', 'LM', 'BP', 'Actual'].forEach(k => { o[k] = num(n[k]) - num(g[k]); }); o.Gap = o.Actual - o.BP; return o; })() : null;   // ALL NG + Seasonal = QI + ABBOTT + FLORA + Seasonal (ALL Non GROUP dikurangi ALL GROUP)
+  return [g && { n: 'ALL GROUP', r: g }, ng && { n: 'ALL NG + Seasonal', r: ng }].filter(Boolean); };
 function rprSpec() {
   const T = D.total, gr = (a, b) => { const v = growth(a, b); return v == null ? '–' : (v >= 0 ? '▲ +' : '▼ -') + pct(Math.abs(v)); };
-  const L = (T ? [{ n: 'TOTAL DEPO', r: T }] : []).concat(D.lobs.map(l => ({ n: l.LOB, r: l })));
-  return { sum: !!T, title: 'Performa per Principle · MTD', sub: `Depo Tanjung · s.d. ${asOfLabel()} · juta rupiah · Pace = Ach ÷ time gone · BE = best estimate per TYPE`, foot: `Time gone ${pct(D.tg, 0)} · HK ${D.hk ? D.hk.jalan + ' dari ' + D.hk.total : '-'} · BE ABBOTT/FLORA = tren berjalan maks 3LM, GSJ = 0, QI tanpa BE (–), total = jumlah baris ber-BE`,
+  const L = (T ? [{ n: 'TOTAL DEPO', r: T }] : []).concat(D.lobs.map(l => ({ n: l.LOB, r: l })), rprExtra());
+  return { sum: !!T, title: 'Performa per Principle · MTD', sub: `Depo Tanjung · s.d. ${asOfLabel()} · juta rupiah · Pace = Ach ÷ time gone · BE = best estimate per TYPE`, foot: `Time gone ${pct(D.tg, 0)} · HK ${D.hk ? D.hk.jalan + ' dari ' + D.hk.total : '-'} · BE QI/ABBOTT/FLORA = maks 3 bulan, GSJ = 0 · NG + Seasonal = QI+ABBOTT+FLORA+Seasonal`,
     cols: [{ h: 'Principle', w: 0.15, a: 'l', b: 1 }, { h: 'Target', w: 0.10, a: 'r' }, { h: 'BE', w: 0.10, a: 'r' }, { h: 'Aktual', w: 0.10, a: 'r', b: 1 }, { h: 'Ach', w: 0.075, a: 'r' }, { h: 'Pace', w: 0.075, a: 'r' }, { h: 'Gap', w: 0.10, a: 'r' }, { h: 'vs L3M', w: 0.10, a: 'r' }, { h: 'vs LM', w: 0.10, a: 'r' }, { h: 'vs LY', w: 0.10, a: 'r' }],
     rows: L.map(c => { const r = c.r, bp = num(r.BP), a = num(r.Actual), ach = bp > 0 ? a / bp : null, gap = num(r.Gap);
       return [c.n, fmt(bp / 1e6, 1), beOf(c.n) != null ? fmt(beOf(c.n) / 1e6, 1) : '–', fmt(a / 1e6, 1), ach == null ? '–' : pct(ach, 1), ach == null ? '–' : pct(ach / D.tg, 0), (gap >= 0 ? '+' : '−') + fmt(Math.abs(gap) / 1e6, 1), gr(a, r['3LM']), gr(a, r.LM), gr(a, r.LY)]; }) };
@@ -563,7 +565,7 @@ function pRingkasan() {
   TB.push({ id: 'alert', label: 'Perlu Perhatian', html: h, badge: al.length || null, bt: 'r' }); h = '';
   /* Principle */
   h += `<div class="h3" id="sec-principle" style="margin-top:16px">Performa per principle · MTD</div><div class="chips">${imgBtn('rpr', 'Simpan gambar per principle')}</div><div class="pcg">`;
-  const cards = (T ? [{ n: 'TOTAL DEPO', r: T, total: true }] : []).concat(D.lobs.map(l => ({ n: l.LOB, r: l })));
+  const cards = (T ? [{ n: 'TOTAL DEPO', r: T, total: true }] : []).concat(D.lobs.map(l => ({ n: l.LOB, r: l })), rprExtra().map(x => ({ n: x.n, r: x.r, total: true })));
   const dl2 = v => v == null ? '<span class="dm">-</span>' : `<span class="${v >= 0 ? 'up' : 'dn'}">${v >= 0 ? '▲ +' : '▼ -'}${pct(Math.abs(v))}</span>`;
   h += cards.map(c => {
     const r = c.r, bp = num(r.BP), ach = bp > 0 ? num(r.Actual) / bp : null, pace = ach == null ? null : ach / D.tg;
