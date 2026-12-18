@@ -512,6 +512,22 @@ function alertsHtml(al) {
     <div class="chp">${x.chips.slice(0, 8).map(c => `<span class="cp ${c.lv}" title="${esc(c.full)}">${esc(c.l)} <b>${c.v}</b></span>`).join('')}${x.chips.length > 8 ? `<span class="cp">+${x.chips.length - 8}</span>` : ''}</div>
     ${x.gap != null ? `<div class="tg">Total Gap: ${jt(x.gap)}</div>` : ''}<div class="dv"></div><a class="lk" href="#${x.page}" data-page="${x.page}" data-go="${x.go}">${x.link} →</a></div>`).join('');
 }
+/* ── Ringkasan: spec gambar Per Principle dan Produktivitas (dibagikan lewat saveImages) ── */
+function rprSpec() {
+  const T = D.total, gr = (a, b) => { const v = growth(a, b); return v == null ? '–' : (v >= 0 ? '▲ +' : '▼ -') + pct(Math.abs(v)); };
+  const L = (T ? [{ n: 'TOTAL DEPO', r: T }] : []).concat(D.lobs.map(l => ({ n: l.LOB, r: l })));
+  return { sum: !!T, title: 'Performa per Principle · MTD', sub: `Depo Tanjung · s.d. ${asOfLabel()} · juta rupiah · Pace = Ach ÷ time gone`, foot: `Time gone ${pct(D.tg, 0)} · HK ${D.hk ? D.hk.jalan + ' dari ' + D.hk.total : '-'}`,
+    cols: [{ h: 'Principle', w: 0.17, a: 'l', b: 1 }, { h: 'Target', w: 0.11, a: 'r' }, { h: 'Aktual', w: 0.11, a: 'r', b: 1 }, { h: 'Ach', w: 0.08, a: 'r' }, { h: 'Pace', w: 0.08, a: 'r' }, { h: 'Gap', w: 0.11, a: 'r' }, { h: 'vs L3M', w: 0.12, a: 'r' }, { h: 'vs LM', w: 0.11, a: 'r' }, { h: 'vs LY', w: 0.11, a: 'r' }],
+    rows: L.map(c => { const r = c.r, bp = num(r.BP), a = num(r.Actual), ach = bp > 0 ? a / bp : null, gap = num(r.Gap);
+      return [c.n, fmt(bp / 1e6, 1), fmt(a / 1e6, 1), ach == null ? '–' : pct(ach, 1), ach == null ? '–' : pct(ach / D.tg, 0), (gap >= 0 ? '+' : '−') + fmt(Math.abs(gap) / 1e6, 1), gr(a, r['3LM']), gr(a, r.LM), gr(a, r.LY)]; }) };
+}
+function rpdSpec() {
+  const pr = (D['d.depoproses'] || [])[0] || {}, carry = new Set(pr.carry_over_fields || []);
+  const items = [['CR (outlet rute)', 'CR', 0], ['CA (outlet aktif)', 'CA', 0], ['PC per hari', 'PC', 1], ['AC per hari', 'AC', 1], ['EC per hari', 'EC', 1], ['ET per hari', 'ET', 1], ['Avg SKU (LPC)', 'AvgSKU', 1]].filter(([, k]) => !carry.has('A.' + k));
+  return { title: 'Produktivitas Depo', sub: `Depo Tanjung · s.d. ${asOfLabel()} · Pace = Ach ÷ time gone`, foot: `Time gone ${pct(D.tg, 0)}`,
+    cols: [{ h: 'Indikator', w: 0.36, a: 'l', b: 1 }, { h: 'Aktual', w: 0.16, a: 'r', b: 1 }, { h: 'Target', w: 0.16, a: 'r' }, { h: 'Ach', w: 0.16, a: 'r' }, { h: 'Pace', w: 0.16, a: 'r' }],
+    rows: items.map(([l, k, d]) => { const ach = num(pr['Ach_' + k]); return [l, fmt(pr['A.' + k], d), fmt(pr['T.' + k], d), pct(ach), pct(ach / (D.tg || 1))]; }) };
+}
 function pRingkasan() {
   const T = D.total, pr = (D['d.depoproses'] || [])[0];
   let h = '';
@@ -536,7 +552,7 @@ function pRingkasan() {
   h += `<div class="alr"><h2 class="ah">Perlu Perhatian Segera</h2><div class="as">${al.length ? al.length + ' isu mendesak (Pace &lt; 90%)' : 'Semua indikator di atas ambang'}</div>${al.length ? alertsHtml(al) : `<div class="panel">${empty('Tidak ada isu: semua indikator di atas ambang.')}</div>`}</div>`;
   TB.push({ id: 'alert', label: 'Perlu Perhatian', html: h, badge: al.length || null, bt: 'r' }); h = '';
   /* Principle */
-  h += `<div class="h3" id="sec-principle" style="margin-top:16px">Performa per principle · MTD</div><div class="pcg">`;
+  h += `<div class="h3" id="sec-principle" style="margin-top:16px">Performa per principle · MTD</div><div class="chips">${imgBtn('rpr', 'Simpan gambar per principle')}</div><div class="pcg">`;
   const cards = (T ? [{ n: 'TOTAL DEPO', r: T, total: true }] : []).concat(D.lobs.map(l => ({ n: l.LOB, r: l })));
   const dl2 = v => v == null ? '<span class="dm">-</span>' : `<span class="${v >= 0 ? 'up' : 'dn'}">${v >= 0 ? '▲ +' : '▼ -'}${pct(Math.abs(v))}</span>`;
   h += cards.map(c => {
@@ -553,7 +569,7 @@ function pRingkasan() {
   h += `</div>`;
   TB.push({ id: 'principle', label: 'Per Principle', html: h }); h = '';
   /* Proses */
-  h += `<div class="h3" id="sec-produktivitas">Produktivitas</div>`;
+  h += `<div class="h3" id="sec-produktivitas">Produktivitas</div>` + (pr ? `<div class="chips">${imgBtn('rpd', 'Simpan gambar produktivitas')}</div>` : '');
   if (pr) {
     const items = [['CR (outlet rute)', 'CR', 0], ['CA (outlet aktif)', 'CA', 0], ['PC per hari', 'PC', 1], ['AC per hari', 'AC', 1], ['EC per hari', 'EC', 1], ['ET per hari', 'ET', 1], ['Avg SKU (LPC)', 'AvgSKU', 1]];
     const carry = new Set(pr.carry_over_fields || []);
@@ -1318,6 +1334,8 @@ function render() {
     const orig = b.innerHTML; b.disabled = true; b.textContent = 'Membuat gambar…';
     try {
       if (b.dataset.img === 'dap') { const R = D['d.dap'] || [], nms = dapSal === 'Semua' ? [...new Set(R.map(r => r.szname))].sort().filter(n => dapRows(R, dapDay, dapWk, n).length) : [dapSal]; await saveImages(nms.map(n => ({ name: 'DAP_' + dapDay + '_' + n, spec: dapSpec(R, dapDay, dapWk, n) }))); }
+      else if (b.dataset.img === 'rpr') { await saveImages([{ name: 'Ringkasan_Per_Principle', spec: rprSpec() }]); }
+      else if (b.dataset.img === 'rpd') { await saveImages([{ name: 'Ringkasan_Produktivitas', spec: rpdSpec() }]); }
       else if (b.dataset.img === 'sh') { await saveImages([{ name: 'SalesHarian_' + shSal, spec: shSpec(shSal) }]); }
       else if (b.dataset.img === 'sal' || b.dataset.img === 'salall') { const L = D.sales.filter(x => b.dataset.img === 'salall' || x.nama === selSales); await saveImages(L.map(x => ({ name: 'Detail_' + x.nama, spec: salSpec(x) }))); }
       else if (b.dataset.img === 'par') { const P = D['d.30pareto'] || [], nms = selPareto === 'Semua' ? [...new Set(P.map(r => r.szname))].sort() : [selPareto]; await saveImages(nms.map(n => ({ name: 'Pareto30_' + n, spec: parSpec(P, n) }))); }
