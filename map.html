@@ -760,12 +760,17 @@ function pTren() {
   const days = D.days;
   if (!days.length) return panel('Trend harian', 'd.soharian', empty(miss('d.soharian')));
   let tT = 0, tS = 0, tD = 0;
-  const rows = days.map(d => { tT += d.tgt; tS += d.so; tD += d.do; const r = d.tgt > 0 ? d.so / d.tgt : 0;
-    return `<tr><td><b>${d.dt.getDate()} ${BLN[d.dt.getMonth()]}</b></td><td class="r">${fmt(d.tgt / 1e6, 1)}</td><td class="r">${fmt(d.so / 1e6, 1)}</td><td class="r ${d.so - d.tgt >= 0 ? 'up' : 'dn'}">${d.so - d.tgt >= 0 ? '+' : ''}${fmt((d.so - d.tgt) / 1e6, 1)}</td><td class="r">${pill(r, pct(r))}</td><td class="r">${fmt(d.do / 1e6, 1)}</td></tr>`; }).join('');
+  const shd = D['d.sales_harian'] ? shData('Depo').days : [], lastDt = days[days.length - 1].dt, lastTgt = days[days.length - 1].tgt, beBy = {};
+  shd.forEach(x => { if (x.be != null) beBy[x.tgl] = x.be; });
+  const key = dt => dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0'), cell = v => v != null ? fmt(v / 1e6, 1) : '–';
+  const fut = shd.filter(x => x.be != null && new Date(x.tgl + 'T00:00:00') > lastDt).map(x => ({ dt: new Date(x.tgl + 'T00:00:00'), tgt: lastTgt, be: x.be }));
+  let tgtAll = 0, beAll = 0;
+  const rows = days.concat(fut).map(d => { const past = d.so != null; tgtAll += d.tgt; beAll += d.be || 0; if (past) { tT += d.tgt; tS += d.so; tD += d.do; } const r = past && d.tgt > 0 ? d.so / d.tgt : 0, be = past ? null : d.be;
+    return `<tr><td><b>${d.dt.getDate()} ${BLN[d.dt.getMonth()]}</b></td><td class="r">${fmt(d.tgt / 1e6, 1)}</td><td class="r"><b>${cell(be)}</b></td>` + (past ? `<td class="r">${fmt(d.so / 1e6, 1)}</td><td class="r ${d.so - d.tgt >= 0 ? 'up' : 'dn'}">${d.so - d.tgt >= 0 ? '+' : ''}${fmt((d.so - d.tgt) / 1e6, 1)}</td><td class="r">${pill(r, pct(r))}</td><td class="r">${fmt(d.do / 1e6, 1)}</td>` : `<td class="r">–</td><td class="r">–</td><td class="r">–</td><td class="r">–</td>`) + `</tr>`; }).join('');
   const rt = tT > 0 ? tS / tT : 0;
-  const tot = `<tr class="tot"><td>Total</td><td class="r">${fmt(tT / 1e6, 1)}</td><td class="r">${fmt(tS / 1e6, 1)}</td><td class="r">${tS - tT >= 0 ? '+' : ''}${fmt((tS - tT) / 1e6, 1)}</td><td class="r">${pill(rt, pct(rt))}</td><td class="r">${fmt(tD / 1e6, 1)}</td></tr>`;
+  const tot = `<tr class="tot"><td>Total</td><td class="r">${fmt(tgtAll / 1e6, 1)}</td><td class="r">${beAll > 0 ? fmt(beAll / 1e6, 1) : '–'}</td><td class="r">${fmt(tS / 1e6, 1)}</td><td class="r">${tS - tT >= 0 ? '+' : ''}${fmt((tS - tT) / 1e6, 1)}</td><td class="r">${pill(rt, pct(rt))}</td><td class="r">${fmt(tD / 1e6, 1)}</td></tr>`;
   return { tabs: [
-    { id: 'harian', label: 'Harian', html: `<div class="stk">` + panel('Sales Order &amp; Delivery harian', 'd.soharian · garis putus = target harian', dailyChart()) + panel('Tabel harian', 'Juta rupiah · Gap dan Ach dihitung dari Sales Order', `<div class="scroll"><table><tr><th>Tanggal</th><th class="r">Target</th><th class="r">SO</th><th class="r">Gap SO</th><th class="r">Ach SO</th><th class="r">DO</th></tr>${tot}${rows}</table></div>`) + `</div>` },
+    { id: 'harian', label: 'Harian', html: `<div class="stk">` + panel('Sales Order &amp; Delivery harian', 'd.soharian · garis putus = target harian', dailyChart()) + panel('Tabel harian', 'Juta rupiah · Gap dan Ach dihitung dari Sales Order · BE = SO yang harus dicari per tanggal sisa (total semua salesman)', `<div class="scroll tall"><table class="tight"><tr><th>Tanggal</th><th class="r">Tgt</th><th class="r">BE</th><th class="r">SO</th><th class="r">Gap SO</th><th class="r">Ach SO</th><th class="r">DO</th></tr>${tot}${rows}</table></div>`) + `</div>` },
     { id: 'saleshari', label: 'Sales Harian', html: salesHarianTab() },
     { id: 'proses', label: 'EC & CA', html: `<div class="stk">` + ecCard() + caCard() + `</div>` },
     { id: 'mingguan', label: 'Mingguan', html: weekTab() }
