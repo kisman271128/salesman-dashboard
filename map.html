@@ -513,13 +513,23 @@ function alertsHtml(al) {
     ${x.gap != null ? `<div class="tg">Total Gap: ${jt(x.gap)}</div>` : ''}<div class="dv"></div><a class="lk" href="#${x.page}" data-page="${x.page}" data-go="${x.go}">${x.link} →</a></div>`).join('');
 }
 /* ── Ringkasan: spec gambar Per Principle dan Produktivitas (dibagikan lewat saveImages) ── */
+/* BE per principle: ALL GROUP dari sheet BE (d.building_block.be_principle); GSJ = 0; ABBOTT dan FLORA = proyeksi tren berjalan (aktual ÷ time gone) dibatasi maksimal rata-rata 3 bulan (3LM); lainnya tanpa BE */
+const BE_TREN = ['ABBOTT', 'FLORA'];
+function beOf(n) {
+  const b = (D['d.building_block'] || [])[0]; if (!b) return null;
+  if (n === 'TOTAL DEPO') { let t = null; D.lobs.forEach(l => { const v = beOf(l.LOB); if (v != null) t = (t || 0) + v; }); return t; }
+  const v = (b.be_principle || {})[n]; if (v != null) return num(v);
+  if (n === 'GSJ') return 0;
+  if (BE_TREN.includes(n)) { const l = D.lobs.find(x => x.LOB === n); return l ? Math.min(D.tg > 0 ? num(l.Actual) / D.tg : num(l.Actual), num(l['3LM'])) : null; }
+  return null;
+}
 function rprSpec() {
   const T = D.total, gr = (a, b) => { const v = growth(a, b); return v == null ? '–' : (v >= 0 ? '▲ +' : '▼ -') + pct(Math.abs(v)); };
   const L = (T ? [{ n: 'TOTAL DEPO', r: T }] : []).concat(D.lobs.map(l => ({ n: l.LOB, r: l })));
-  return { sum: !!T, title: 'Performa per Principle · MTD', sub: `Depo Tanjung · s.d. ${asOfLabel()} · juta rupiah · Pace = Ach ÷ time gone`, foot: `Time gone ${pct(D.tg, 0)} · HK ${D.hk ? D.hk.jalan + ' dari ' + D.hk.total : '-'}`,
-    cols: [{ h: 'Principle', w: 0.17, a: 'l', b: 1 }, { h: 'Target', w: 0.11, a: 'r' }, { h: 'Aktual', w: 0.11, a: 'r', b: 1 }, { h: 'Ach', w: 0.08, a: 'r' }, { h: 'Pace', w: 0.08, a: 'r' }, { h: 'Gap', w: 0.11, a: 'r' }, { h: 'vs L3M', w: 0.12, a: 'r' }, { h: 'vs LM', w: 0.11, a: 'r' }, { h: 'vs LY', w: 0.11, a: 'r' }],
+  return { sum: !!T, title: 'Performa per Principle · MTD', sub: `Depo Tanjung · s.d. ${asOfLabel()} · juta rupiah · Pace = Ach ÷ time gone · BE = best estimate per TYPE`, foot: `Time gone ${pct(D.tg, 0)} · HK ${D.hk ? D.hk.jalan + ' dari ' + D.hk.total : '-'} · BE ABBOTT/FLORA = tren berjalan maks 3LM, GSJ = 0, QI tanpa BE (–), total = jumlah baris ber-BE`,
+    cols: [{ h: 'Principle', w: 0.15, a: 'l', b: 1 }, { h: 'Target', w: 0.10, a: 'r' }, { h: 'BE', w: 0.10, a: 'r' }, { h: 'Aktual', w: 0.10, a: 'r', b: 1 }, { h: 'Ach', w: 0.075, a: 'r' }, { h: 'Pace', w: 0.075, a: 'r' }, { h: 'Gap', w: 0.10, a: 'r' }, { h: 'vs L3M', w: 0.10, a: 'r' }, { h: 'vs LM', w: 0.10, a: 'r' }, { h: 'vs LY', w: 0.10, a: 'r' }],
     rows: L.map(c => { const r = c.r, bp = num(r.BP), a = num(r.Actual), ach = bp > 0 ? a / bp : null, gap = num(r.Gap);
-      return [c.n, fmt(bp / 1e6, 1), fmt(a / 1e6, 1), ach == null ? '–' : pct(ach, 1), ach == null ? '–' : pct(ach / D.tg, 0), (gap >= 0 ? '+' : '−') + fmt(Math.abs(gap) / 1e6, 1), gr(a, r['3LM']), gr(a, r.LM), gr(a, r.LY)]; }) };
+      return [c.n, fmt(bp / 1e6, 1), beOf(c.n) != null ? fmt(beOf(c.n) / 1e6, 1) : '–', fmt(a / 1e6, 1), ach == null ? '–' : pct(ach, 1), ach == null ? '–' : pct(ach / D.tg, 0), (gap >= 0 ? '+' : '−') + fmt(Math.abs(gap) / 1e6, 1), gr(a, r['3LM']), gr(a, r.LM), gr(a, r.LY)]; }) };
 }
 function rpdSpec() {
   const pr = (D['d.depoproses'] || [])[0] || {}, carry = new Set(pr.carry_over_fields || []);
@@ -562,7 +572,7 @@ function pRingkasan() {
     const gtxt = `${gap >= 0 ? '+' : ''}${jt(gap)}`;
     return `<div class="panel pc${c.total ? ' pcT' : ''}">
       <div class="pch"><b>${esc(c.n)}</b>${pace == null ? '<span class="pill n">tanpa target</span>' : pill(pace, c.total ? `Pace ${pct(pace)} (Gap ${gtxt})` : `Pace ${pct(pace)} · Gap ${gtxt}`)}</div>
-      <div class="pcm"><div><div class="pcn">${ach == null ? '–' : pct(ach, 1)} <span>Ach</span></div><div class="pcs">${jt(r.Actual)} / ${jt(bp)}</div></div>${c.total ? '' : bar2}</div>
+      <div class="pcm"><div><div class="pcn">${ach == null ? '–' : pct(ach, 1)} <span>Ach</span></div><div class="pcs">${jt(r.Actual)} / ${jt(bp)}</div>${beOf(c.n) != null ? `<div class="pcs">BE ${jt(beOf(c.n))}</div>` : ''}</div>${c.total ? '' : bar2}</div>
       ${c.total ? bar2 : ''}
       <div class="pcf"><span>L3M: ${dl2(growth(r.Actual, r['3LM']))}</span><span>LM: ${dl2(growth(r.Actual, r.LM))}</span><span>LY: ${dl2(growth(r.Actual, r.LY))}</span></div></div>`;
   }).join('');
