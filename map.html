@@ -788,6 +788,7 @@ function salesHarianTab() {
     + `<div class="note" style="margin-top:8px">BE dibaca menurut tanggal kirim: tanggal closing = angka DO aktual, tanggal sesudahnya = SO 2 hari kerja sebelumnya (aktual bila sudah masuk, selain itu SO yang harus dicari); total BE = proyeksi akhir bulan. SO tanggal D menjadi DO 2 hari kerja kemudian (hanya Minggu yang dilewati), jadi SO ${last ? 'setelah ' + last.getDate() + ' ' + BLN[last.getMonth()] : 'akhir bulan'} jatuh ke bulan depan. SO dalam perjalanan dianggap 100% menjadi DO. BE per outlet = yang lebih besar antara sisa gap target dan potensi outlet (basis 3 bulan atau MTD diproyeksi), dibagi rata ke sisa kunjungan JKS (siklus 1&amp;3 dan 2&amp;4); potensi di atas gap berarti BE mengikuti estimasi terbaik di atas target, sebaliknya BE diarahkan ke 100%. Total Tgt = target bulan penuh${sum.nogap > 0 ? '; ' + sum.nogap + ' outlet bergap tidak punya sisa kunjungan' : ''}.</div>`);
 }
 /* ── Tren › JKS: target (total breakdown target outlet per hari JKS) dan Act/Gap per salesman per hari kunjungan (d.dap) ── */
+const JKS_WARNA = ['#e3f1e8', '#fdf0d9'];      // dua warna lembut bergantian (selang-seling) per salesman
 const JKS_HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 function jksData() {
   const R = D['d.dap'] || [], by = {};
@@ -801,20 +802,20 @@ const jksGap = g => { const v = Math.round(g / 1e6); return { t: (v > 0 ? '+' : 
 function jksTab() {
   const L = jksData(); if (!L.length) return panel('JKS', 'd.dap', empty(miss('d.dap')));
   const sm = a => a.reduce((q, v) => q + v, 0);
-  const rows = L.map(x => { const tT = sm(x.tgt), tA = sm(x.act), g = jksGap(tA - tT);
-    return `<tr${x.tot ? ' class="tot"' : ''}><td rowspan="2"><b>${esc(shortNm(x.nm))}</b></td><td class="note">Target</td>${x.tgt.map(v => `<td class="r">${fmt(v / 1e6, 0)}</td>`).join('')}<td class="r"><b>${fmt(tT / 1e6, 0)}</b></td></tr>`
-      + `<tr${x.tot ? ' class="tot"' : ''}><td class="note">Act/Gap</td>${x.act.map((a, h) => { const q = jksGap(a - x.tgt[h]); return `<td class="r">${fmt(a / 1e6, 0)}/<b class="${q.cls}">${q.t}</b></td>`; }).join('')}<td class="r"><b>${fmt(tA / 1e6, 0)}</b>/<b class="${g.cls}">${g.t}</b></td></tr>`; }).join('');
+  const rows = L.map((x, i) => { const tT = sm(x.tgt), tA = sm(x.act), g = jksGap(tA - tT), bg = x.tot ? '' : ` style="background:${JKS_WARNA[i % JKS_WARNA.length]}"`;
+    return `<tr${x.tot ? ' class="tot"' : bg}><td rowspan="2"><b>${esc(shortNm(x.nm))}</b></td><td class="note">Target</td>${x.tgt.map(v => `<td class="r">${fmt(v / 1e6, 0)}</td>`).join('')}<td class="r"><b>${fmt(tT / 1e6, 0)}</b></td></tr>`
+      + `<tr${x.tot ? ' class="tot"' : bg}><td class="note">Act/Gap</td>${x.act.map((a, h) => { const q = jksGap(a - x.tgt[h]); return `<td class="r">${fmt(a / 1e6, 0)}/<b class="${q.cls}">${q.t}</b></td>`; }).join('')}<td class="r"><b>${fmt(tA / 1e6, 0)}</b>/<b class="${g.cls}">${g.t}</b></td></tr>`; }).join('');
   return panel('JKS · Target vs aktual per hari kunjungan', 'd.dap · juta rupiah · Target = total target bulan penuh outlet di JKS hari itu · Act = penjualan MTD outlet itu · Gap = Act − Target',
     `<div class="chips">${imgBtn('jks', 'Simpan gambar JKS')}</div><div class="scroll"><table class="tight"><tr><th>Salesman</th><th>Noted</th>${JKS_HARI.map(h => `<th class="r">${h}</th>`).join('')}<th class="r">Total</th></tr>${rows}</table></div>`
     + `<div class="note" style="margin-top:8px">Hari JKS 1&amp;3 dan 2&amp;4 digabung ke hari yang sama. Gap merah (−) = belum mencapai target, hijau (+) = sudah melewati.</div>`);
 }
 function jksSpec() {
-  const L = jksData(), sm = a => a.reduce((q, v) => q + v, 0), rows = [];
-  L.forEach(x => { const tT = sm(x.tgt), tA = sm(x.act), g = jksGap(tA - tT);
+  const L = jksData(), sm = a => a.reduce((q, v) => q + v, 0), rows = [], rowBg = [];
+  L.forEach((x, i) => { const c = x.tot ? '#dfeae3' : JKS_WARNA[i % JKS_WARNA.length]; rowBg.push(c, c); const tT = sm(x.tgt), tA = sm(x.act), g = jksGap(tA - tT);
     rows.push([x.nm === 'Total depo' ? 'Total depo' : shortNm(x.nm), 'Target'].concat(x.tgt.map(v => fmt(v / 1e6, 0)), [fmt(tT / 1e6, 0)]));
     rows.push(['', 'Act/Gap'].concat(x.act.map((a, h) => { const q = jksGap(a - x.tgt[h]); return { a: fmt(a / 1e6, 0) + '/', g: q.t }; }), [{ a: fmt(tA / 1e6, 0) + '/', g: g.t }])); });
   return { title: 'JKS · Target vs Aktual per Hari Kunjungan', sub: `Depo Tanjung · s.d. ${asOfLabel()} · juta rupiah · Gap = Act − Target`, foot: 'Target = total target bulan penuh outlet di JKS hari itu · Act = penjualan MTD',
-    cols: [{ h: 'Salesman', w: 0.2, a: 'l', b: 1 }, { h: 'Noted', w: 0.09, a: 'l' }].concat(JKS_HARI.map(h => ({ h, w: 0.09, a: 'r' })), [{ h: 'Total', w: 0.17, a: 'r', b: 1 }]), rows };
+    cols: [{ h: 'Salesman', w: 0.2, a: 'l', b: 1 }, { h: 'Noted', w: 0.09, a: 'l' }].concat(JKS_HARI.map(h => ({ h, w: 0.09, a: 'r' })), [{ h: 'Total', w: 0.17, a: 'r', b: 1 }]), rows, rowBg };
 }
 function pTren() {
   const days = D.days;
@@ -855,7 +856,7 @@ function listImage(sp) {
     if (al !== 'r' && String(t).startsWith('★ ')) { const sx = xs[i] + 10, sw = x.measureText('★ ').width; x.textAlign = 'left'; x.lineWidth = 1; x.strokeStyle = '#8a5a00'; x.fillStyle = '#E39A07'; x.strokeText('★', sx, y); x.fillText('★', sx, y); x.fillStyle = col; x.fillText(fit(String(t).slice(2), w - sw), sx + sw, y); return; }
     x.fillStyle = col; x.fillText(fit(t, w), al === 'r' ? xs[i] + cl.w * inner - 10 : xs[i] + 10, y); };
   sp.cols.forEach((cl, i) => put(cl.h, i, top + 31, cl.a, '#fff', `700 18px ${F}`));
-  sp.rows.forEach((r, ri) => { const y = top + hh + ri * rh, isSum = sp.sum && ri === 0; if (isSum) { x.fillStyle = '#dfeae3'; x.fillRect(pad, y, inner, rh); } else if (ri % 2) { x.fillStyle = '#f3f6f4'; x.fillRect(pad, y, inner, rh); }
+  sp.rows.forEach((r, ri) => { const y = top + hh + ri * rh, isSum = sp.sum && ri === 0; if (isSum) { x.fillStyle = '#dfeae3'; x.fillRect(pad, y, inner, rh); } else if (sp.rowBg && sp.rowBg[ri]) { x.fillStyle = sp.rowBg[ri]; x.fillRect(pad, y, inner, rh); } else if (ri % 2) { x.fillStyle = '#f3f6f4'; x.fillRect(pad, y, inner, rh); }
     r.forEach((cell, i) => { if (cell && typeof cell === 'object' && cell.g !== undefined) { const f = `${(sp.cols[i].b || isSum) ? 700 : 400} 19px ${F}`, xr = xs[i] + sp.cols[i].w * inner - 10, gc = /^−/.test(cell.g) ? '#b3261e' : /^\+/.test(cell.g) ? '#1b7a3d' : '#16222b'; x.font = f; x.textAlign = 'right'; x.fillStyle = gc; x.fillText(cell.g, xr, y + 30); const gw = x.measureText(cell.g).width; x.fillStyle = '#16222b'; x.fillText(cell.a, xr - gw, y + 30); return; }
       const t = typeof cell === 'object' && cell ? cell.t : cell, neg = /^[▼−-]/.test(String(t)) || (cell && cell.neg), pos = /^▲|^\+/.test(String(t));
       put(t, i, y + 30, sp.cols[i].a, neg ? '#b3261e' : pos ? '#1b7a3d' : '#16222b', `${(sp.cols[i].b || isSum) ? 700 : 400} 19px ${F}`); }); });
