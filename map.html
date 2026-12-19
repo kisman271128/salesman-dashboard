@@ -756,9 +756,16 @@ function initTren() {
 let shSal = 'Depo';
 function shData(nm) {
   const R = D['d.sales_harian'] || [], sel = R.filter(r => nm === 'Depo' || r.szname === nm), sm = sel.filter(r => r.tipe === 'ringkas'), by = {};
-  sel.filter(r => r.tipe === 'hari').forEach(r => { const b = by[r.tgl] || (by[r.tgl] = { tgl: r.tgl, tgt: null, so: null, do: null, be: null }); ['tgt', 'so', 'do', 'be', 'be_do'].forEach(k => { if (r[k] != null) b[k] = (b[k] || 0) + num(r[k]); }); });
+  sel.filter(r => r.tipe === 'hari').forEach(r => { const b = by[r.tgl] || (by[r.tgl] = { tgl: r.tgl, tgt: null, so: null, do: null, be: null, be_do: null, be_pl: 0 }); ['tgt', 'so', 'do', 'be', 'be_do', 'be_pl'].forEach(k => { if (r[k] != null) b[k] = (b[k] || 0) + num(r[k]); }); });
   const S = k => sm.reduce((q, r) => q + num(r[k]), 0), days = Object.values(by).sort((a, b) => a.tgl < b.tgl ? -1 : 1);
-  return { days, sum: { target: S('target'), doMtd: S('do_mtd'), pend: S('so_pending'), need: S('need'), n: sm.length ? Math.max(...sm.map(r => num(r.hari_sisa))) : 0, last: (sm[0] || {}).so_terakhir, nogap: S('outlet_tanpa_sisa'), be: S('be_total') } };
+  let beSisa = S('be_total');
+  if (nm === 'Depo') {      /* BE depo mengacu ke total BE per TYPE (sheet BE, d.building_block.be_total): bagian rencana diskalakan, DO closing dan SO aktual tetap */
+    const bb = (D['d.building_block'] || [])[0], tot = bb && bb.be_total != null ? num(bb.be_total) : null;
+    if (tot != null) { const pl = days.reduce((q, x) => q + (x.be_pl || 0), 0), fix = days.reduce((q, x) => q + ((x.be_do || 0) - (x.be_pl || 0)), 0), f = pl > 0 ? Math.max(0, tot - fix) / pl : 0;
+      days.forEach(x => { if (x.be_do != null) x.be_do = (x.be_do - (x.be_pl || 0)) + (x.be_pl || 0) * f; }); beSisa = pl * f; }
+  }
+  return { days, sum: { target: S('target'), doMtd: S('do_mtd'), pend: S('so_pending'), need: S('need'), n: sm.length ? Math.max(...sm.map(r => num(r.hari_sisa))) : 0, last: (sm[0] || {}).so_terakhir, nogap: S('outlet_tanpa_sisa'), be: beSisa,
+    goal: nm !== 'Depo' && sm[0] ? num(sm[0].goal_pct) : null, pace: nm !== 'Depo' && sm[0] ? num(sm[0].pace) : null } };
 }
 function shRowsFmt(x) {
   const d = new Date(x.tgl + 'T00:00:00'), has = x.so != null, gap = has ? x.so - (x.tgt || 0) : null, r = has && x.tgt > 0 ? x.so / x.tgt : null;
@@ -781,7 +788,7 @@ function salesHarianTab() {
   const rt = t.tp > 0 ? t.so / t.tp : 0, last = sum.last ? new Date(sum.last + 'T00:00:00') : null;
   const tot = `<tr class="tot"><td>Total</td><td class="r">${fmt(t.tgt / 1e6, 1)}</td><td class="r">${fmt(t.be / 1e6, 1)}</td><td class="r">${fmt(t.so / 1e6, 1)}</td><td class="r ${t.so - t.tp >= 0 ? 'up' : 'dn'}">${t.so - t.tp >= 0 ? '+' : '−'}${fmt(Math.abs(t.so - t.tp) / 1e6, 1)}</td><td class="r">${pill(rt, pct(rt))}</td><td class="r">${fmt(t.do / 1e6, 1)}</td></tr>`;
   const kp = (l, v, sm, tone) => `<div class="panel kpi ${tone}"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sm">${sm}</div></div>`;
-  const cards = `<div class="cols" style="margin-bottom:8px">${kp('Sisa kebutuhan ke 100%', jt(sum.need), `Target ${jt(sum.target)} − DO ${jt(sum.doMtd)} − SO jalan ${jt(sum.pend)}`, sum.need > 0 ? 'y' : 'g')}${kp('BE sisa bulan (estimasi terbaik)', jt(sum.be), `${sum.n > 0 ? 'rata-rata ' + jt(sum.be / sum.n) + '/hari · ' : ''}${sum.n} hari SO tersisa${last ? ' s.d. ' + last.getDate() + ' ' + BLN[last.getMonth()] : ''}`, sum.be >= sum.need ? 'g' : 'y')}${kp('Proyeksi akhir bulan (total BE)', jt(t.be), sum.target > 0 ? `${pct(t.be / sum.target, 0)} dari Target ${jt(sum.target)}` : '', sum.target > 0 && t.be / sum.target >= 1 ? 'g' : t.be / sum.target >= 0.9 ? 'y' : 'r')}</div>`;
+  const cards = `<div class="cols" style="margin-bottom:8px">${kp('Sisa kebutuhan ke 100%', jt(sum.need), `Target ${jt(sum.target)} − DO ${jt(sum.doMtd)} − SO jalan ${jt(sum.pend)}`, sum.need > 0 ? 'y' : 'g')}${kp('BE sisa bulan (SO yang harus dicari)', jt(sum.be), `${sum.n > 0 ? 'rata-rata ' + jt(sum.be / sum.n) + '/hari · ' : ''}${sum.n} hari SO tersisa${last ? ' s.d. ' + last.getDate() + ' ' + BLN[last.getMonth()] : ''}`, '')}${kp('Sasaran BE (total BE)', jt(t.be), sum.target > 0 ? `${pct(t.be / sum.target, 0)} dari Target ${jt(sum.target)}${sum.goal != null ? ' · pace ' + pct(sum.pace, 0) + ' → sasaran ' + pct(sum.goal, 0) : ' · mengacu total BE per TYPE'}` : '', sum.target > 0 && t.be / sum.target >= 1 ? 'g' : t.be / sum.target >= 0.9 ? 'y' : 'r')}</div>`;
   return panel('Sales Harian · Tgt, BE, SO, DO', 'd.sales_harian · juta rupiah · ALL GROUP ex SEASONAL · BE = SO yang harus dicari per tanggal agar target tercapai',
     `<div class="chips" role="group" aria-label="Pilih salesman">${['Depo', ...names].map(n => `<button type="button" data-shs="${esc(n)}" aria-pressed="${n === shSal}" title="${esc(n)}">${esc(n === 'Depo' ? 'Depo' : shortNm(n))}</button>`).join('')}</div><div class="chips">${imgBtn('sh', 'Simpan gambar ' + (shSal === 'Depo' ? 'depo' : esc(shortNm(shSal))))}</div>` + cards
     + `<div class="scroll tall"><table class="tight"><tr><th>Tanggal</th><th class="r">Tgt</th><th class="r">BE</th><th class="r">SO</th><th class="r">Gap SO</th><th class="r">Ach SO</th><th class="r">DO</th></tr>${tot}${days.map(row).join('')}</table></div>`
@@ -794,8 +801,10 @@ function jksData() {
   const R = D['d.dap'] || [], by = {};
   R.forEach(r => { const nm = r.szname, h = JKS_HARI.findIndex(x => String(r.hari || '').trim().toLowerCase().startsWith(x.toLowerCase())); if (h < 0) return;
     const o = by[nm] || (by[nm] = { nm, tgt: [0, 0, 0, 0, 0, 0], act: [0, 0, 0, 0, 0, 0] }); o.tgt[h] += num(r.tgt_bulan); o.act[h] += num(r.mtd); });
-  const L = Object.values(by).sort((a, b) => a.nm.localeCompare(b.nm));
-  if (L.length) L.push({ nm: 'Total depo', tgt: JKS_HARI.map((_, h) => L.reduce((q, x) => q + x.tgt[h], 0)), act: JKS_HARI.map((_, h) => L.reduce((q, x) => q + x.act[h], 0)), tot: true });
+  const beBy = {}; (D['d.sales_harian'] || []).forEach(r => { if (r.tipe === 'hari' && r.be_do != null) beBy[r.szname] = (beBy[r.szname] || 0) + num(r.be_do); });      // BE per salesman = proyeksi akhir bulan (jumlah kolom BE Sales Harian)
+  const L = Object.values(by).sort((a, b) => a.nm.localeCompare(b.nm)); L.forEach(x => { x.be = beBy[x.nm] != null ? beBy[x.nm] : null; });
+  const bbT = (D['d.building_block'] || [])[0];      // BE depo = total BE per TYPE (sheet BE)
+  if (L.length) L.push({ nm: 'Total depo', be: bbT && bbT.be_total != null ? num(bbT.be_total) : null, tgt: JKS_HARI.map((_, h) => L.reduce((q, x) => q + x.tgt[h], 0)), act: JKS_HARI.map((_, h) => L.reduce((q, x) => q + x.act[h], 0)), tot: true });
   return L;
 }
 const jksGap = g => { const v = Math.round(g / 1e6); return { t: (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(g) / 1e6, 0), cls: v < 0 ? 'dn' : v > 0 ? 'up' : '' }; };
@@ -803,19 +812,19 @@ function jksTab() {
   const L = jksData(); if (!L.length) return panel('JKS', 'd.dap', empty(miss('d.dap')));
   const sm = a => a.reduce((q, v) => q + v, 0);
   const rows = L.map((x, i) => { const tT = sm(x.tgt), tA = sm(x.act), g = jksGap(tA - tT), bg = x.tot ? '' : ` style="background:${JKS_WARNA[i % JKS_WARNA.length]}"`;
-    return `<tr${x.tot ? ' class="tot"' : bg}><td rowspan="2"><b>${esc(shortNm(x.nm))}</b></td><td class="note">Target</td>${x.tgt.map(v => `<td class="r">${fmt(v / 1e6, 0)}</td>`).join('')}<td class="r"><b>${fmt(tT / 1e6, 0)}</b></td></tr>`
-      + `<tr${x.tot ? ' class="tot"' : bg}><td class="note">Act/Gap</td>${x.act.map((a, h) => { const q = jksGap(a - x.tgt[h]); return `<td class="r">${fmt(a / 1e6, 0)}/<b class="${q.cls}">${q.t}</b></td>`; }).join('')}<td class="r"><b>${fmt(tA / 1e6, 0)}</b>/<b class="${g.cls}">${g.t}</b></td></tr>`; }).join('');
+    return `<tr${x.tot ? ' class="tot"' : bg}><td rowspan="2"><b>${esc(shortNm(x.nm))}</b></td><td class="note">Target</td>${x.tgt.map(v => `<td class="r">${fmt(v / 1e6, 0)}</td>`).join('')}<td class="r"><b>${fmt(tT / 1e6, 0)}</b></td><td class="r" title="BE ${x.be != null ? fmt(x.be / 1e6, 0) + ' jt' : ''}">${x.be != null && tT > 0 ? '<b>' + pct(x.be / tT, 0) + '</b>' : '–'}</td></tr>`
+      + `<tr${x.tot ? ' class="tot"' : bg}><td class="note">Act/Gap</td>${x.act.map((a, h) => { const q = jksGap(a - x.tgt[h]); return `<td class="r">${fmt(a / 1e6, 0)}/<b class="${q.cls}">${q.t}</b></td>`; }).join('')}<td class="r"><b>${fmt(tA / 1e6, 0)}</b>/<b class="${g.cls}">${g.t}</b></td>${(() => { if (x.be == null) return '<td class="r">–</td>'; const q = jksGap(tA - x.be); return `<td class="r"><b class="${q.cls}">${q.t}</b></td>`; })()}</tr>`; }).join('');
   return panel('JKS · Target vs aktual per hari kunjungan', 'd.dap · juta rupiah · Target = total target bulan penuh outlet di JKS hari itu · Act = penjualan MTD outlet itu · Gap = Act − Target',
-    `<div class="chips">${imgBtn('jks', 'Simpan gambar JKS')}</div><div class="scroll"><table class="tight"><tr><th>Salesman</th><th>Noted</th>${JKS_HARI.map(h => `<th class="r">${h}</th>`).join('')}<th class="r">Total</th></tr>${rows}</table></div>`
-    + `<div class="note" style="margin-top:8px">Hari JKS 1&amp;3 dan 2&amp;4 digabung ke hari yang sama. Gap merah (−) = belum mencapai target, hijau (+) = sudah melewati.</div>`);
+    `<div class="chips">${imgBtn('jks', 'Simpan gambar JKS')}</div><div class="scroll"><table class="tight"><tr><th>Salesman</th><th>Noted</th>${JKS_HARI.map(h => `<th class="r">${h}</th>`).join('')}<th class="r">Total</th><th class="r" title="Atas: BE (proyeksi akhir bulan). Bawah: Gap BE = Act total − BE">BE / Gap BE</th></tr>${rows}</table></div>`
+    + `<div class="note" style="margin-top:8px">Hari JKS 1&amp;3 dan 2&amp;4 digabung ke hari yang sama. Gap merah (−) = belum mencapai target, hijau (+) = sudah melewati. BE = % terhadap target: salesman dengan pace ≥ 100% diarahkan ke 110% target, selain itu ke 100% (angka dari tab Sales Harian); total depo mengacu total BE per TYPE (sheet BE). Gap BE = Act total − BE.</div>`);
 }
 function jksSpec() {
   const L = jksData(), sm = a => a.reduce((q, v) => q + v, 0), rows = [], rowBg = [];
   L.forEach((x, i) => { const c = x.tot ? '#dfeae3' : JKS_WARNA[i % JKS_WARNA.length]; rowBg.push(c, c); const tT = sm(x.tgt), tA = sm(x.act), g = jksGap(tA - tT);
-    rows.push([x.nm === 'Total depo' ? 'Total depo' : shortNm(x.nm), 'Target'].concat(x.tgt.map(v => fmt(v / 1e6, 0)), [fmt(tT / 1e6, 0)]));
-    rows.push(['', 'Act/Gap'].concat(x.act.map((a, h) => { const q = jksGap(a - x.tgt[h]); return { a: fmt(a / 1e6, 0) + '/', g: q.t }; }), [{ a: fmt(tA / 1e6, 0) + '/', g: g.t }])); });
-  return { title: 'JKS · Target vs Aktual per Hari Kunjungan', sub: `Depo Tanjung · s.d. ${asOfLabel()} · juta rupiah · Gap = Act − Target`, foot: 'Target = total target bulan penuh outlet di JKS hari itu · Act = penjualan MTD',
-    cols: [{ h: 'Salesman', w: 0.2, a: 'l', b: 1 }, { h: 'Noted', w: 0.09, a: 'l' }].concat(JKS_HARI.map(h => ({ h, w: 0.09, a: 'r' })), [{ h: 'Total', w: 0.17, a: 'r', b: 1 }]), rows, rowBg };
+    rows.push([x.nm === 'Total depo' ? 'Total depo' : shortNm(x.nm), 'Target'].concat(x.tgt.map(v => fmt(v / 1e6, 0)), [fmt(tT / 1e6, 0)], [x.be != null && tT > 0 ? pct(x.be / tT, 0) : '–']));
+    rows.push(['', 'Act/Gap'].concat(x.act.map((a, h) => { const q = jksGap(a - x.tgt[h]); return { a: fmt(a / 1e6, 0) + '/', g: q.t }; }), [{ a: fmt(tA / 1e6, 0) + '/', g: g.t }], [x.be != null ? { a: '', g: jksGap(tA - x.be).t } : '–'])); });
+  return { title: 'JKS · Target vs Aktual per Hari Kunjungan', sub: `Depo Tanjung · s.d. ${asOfLabel()} · juta rupiah · Gap = Act − Target`, foot: 'Target = total target bulan penuh outlet di JKS hari itu · Act = penjualan MTD · BE % target (salesman: pace ≥ 100% → 110%, lainnya 100%; depo: total BE per TYPE), Gap BE = Act total − BE',
+    w: 1500, cols: [{ h: 'Salesman', w: 0.15, a: 'l', b: 1 }, { h: 'Noted', w: 0.075, a: 'l' }].concat(JKS_HARI.map(h => ({ h, w: 0.083, a: 'r' })), [{ h: 'Total', w: 0.14, a: 'r', b: 1 }, { h: 'BE / Gap BE', w: 0.137, a: 'r', b: 1 }]), rows, rowBg };
 }
 function pTren() {
   const days = D.days;
@@ -824,9 +833,9 @@ function pTren() {
   const shd = D['d.sales_harian'] ? shData('Depo').days : [], lastDt = days[days.length - 1].dt, lastTgt = days[days.length - 1].tgt, beBy = {};
   shd.forEach(x => { if (x.be != null) beBy[x.tgl] = x.be; });
   const key = dt => dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0'), cell = v => v != null ? fmt(v / 1e6, 1) : '–';
-  const fut = shd.filter(x => x.be != null && new Date(x.tgl + 'T00:00:00') > lastDt).map(x => ({ dt: new Date(x.tgl + 'T00:00:00'), tgt: lastTgt, be: x.be }));
+  const fut = shd.filter(x => x.be_do != null && new Date(x.tgl + 'T00:00:00') > lastDt).map(x => ({ dt: new Date(x.tgl + 'T00:00:00'), tgt: lastTgt, be: x.be_do }));
   let tgtAll = 0, beAll = 0;
-  const rows = days.concat(fut).map(d => { const past = d.so != null; tgtAll += d.tgt; beAll += d.be || 0; if (past) { tT += d.tgt; tS += d.so; tD += d.do; } const r = past && d.tgt > 0 ? d.so / d.tgt : 0, be = past ? null : d.be;
+  const rows = days.concat(fut).map(d => { const past = d.so != null; tgtAll += d.tgt; beAll += past ? d.do : (d.be || 0); if (past) { tT += d.tgt; tS += d.so; tD += d.do; } const r = past && d.tgt > 0 ? d.so / d.tgt : 0, be = past ? d.do : d.be;
     return `<tr><td><b>${d.dt.getDate()} ${BLN[d.dt.getMonth()]}</b></td><td class="r">${fmt(d.tgt / 1e6, 1)}</td><td class="r"><b>${cell(be)}</b></td>` + (past ? `<td class="r">${fmt(d.so / 1e6, 1)}</td><td class="r ${d.so - d.tgt >= 0 ? 'up' : 'dn'}">${d.so - d.tgt >= 0 ? '+' : ''}${fmt((d.so - d.tgt) / 1e6, 1)}</td><td class="r">${pill(r, pct(r))}</td><td class="r">${fmt(d.do / 1e6, 1)}</td>` : `<td class="r">–</td><td class="r">–</td><td class="r">–</td><td class="r">–</td>`) + `</tr>`; }).join('');
   const rt = tT > 0 ? tS / tT : 0;
   const tot = `<tr class="tot"><td>Total</td><td class="r">${fmt(tgtAll / 1e6, 1)}</td><td class="r">${beAll > 0 ? fmt(beAll / 1e6, 1) : '–'}</td><td class="r">${fmt(tS / 1e6, 1)}</td><td class="r">${tS - tT >= 0 ? '+' : ''}${fmt((tS - tT) / 1e6, 1)}</td><td class="r">${pill(rt, pct(rt))}</td><td class="r">${fmt(tD / 1e6, 1)}</td></tr>`;
@@ -842,7 +851,7 @@ function pTren() {
 /* ───────── Simpan gambar daftar per salesman (canvas, tanpa pustaka; dibagikan lewat share sheet bila ada, selain itu diunduh) ───────── */
 const asOfLabel = () => D.asOf ? `${D.asOf.getDate()} ${BULAN[D.asOf.getMonth()]} ${D.asOf.getFullYear()}` : perLabel();
 function listImage(sp) {
-  const W = 1080, pad = 28, rh = 46, hh = 48, top = 118, foot = 64, dpr = 2, inner = W - pad * 2;
+  const W = sp.w || 1080, pad = 28, rh = 46, hh = 48, top = 118, foot = 64, dpr = 2, inner = W - pad * 2;
   const H = top + hh + sp.rows.length * rh + foot, c = document.createElement('canvas'); c.width = W * dpr; c.height = H * dpr;
   const x = c.getContext('2d'); x.scale(dpr, dpr); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
   const brand = (getComputedStyle(document.documentElement).getPropertyValue('--brand') || '').trim() || '#1d6b43', F = 'system-ui,"Segoe UI",Roboto,Arial,sans-serif';
