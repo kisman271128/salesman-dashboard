@@ -1261,7 +1261,9 @@ function projSpecAll(R, proj) {
 /* ── Diagnosa › Project: reward program = catatan mekanisme (Project_Def kolom O) + progres Ach terhadap 100% ── */
 /* estimasi reward bila Ach 100%: dibaca dari catatan (pola "X% dari nilai aktual ... bulanan/kuartal" dan "kelipatan N dus ... bonus M dus"); bukan reward sebenarnya */
 function rwParse(cat, defPer) {
-  const out = { pcts: [], bonus: null }, b = cat.match(/kelipatan\s+(\d+(?:[.,]\d+)?)\s*(dus|pcs|unit)?[\s\S]*?bonus\s+(\d+(?:[.,]\d+)?)\s*(dus|pcs|unit)?/i);
+  const out = { pcts: [], bonus: null }, oc = cat.match(/(\d+(?:[.,]\d+)?)\s*%\s*(?:utk|untuk)\s+outlet\s+([^,.]+?)\s*[,.]\s*sedangkan\s+(?:outlet\s+)?(?:yang\s+)?lain(?:nya)?\s+(\d+(?:[.,]\d+)?)\s*%/i);
+  if (oc) { out.outletRate = { r1: parseFloat(oc[1].replace(',', '.')), nama: oc[2].trim(), r2: parseFloat(oc[3].replace(',', '.')) }; return out; }      /* tarif beda per outlet: 'X% utk outlet NAMA, sedangkan outlet yang lain Y%' */
+  const b = cat.match(/kelipatan\s+(\d+(?:[.,]\d+)?)\s*(dus|pcs|unit)?[\s\S]*?bonus\s+(\d+(?:[.,]\d+)?)\s*(dus|pcs|unit)?/i);
   if (b) out.bonus = { step: parseFloat(b[1].replace(',', '.')), per: parseFloat(b[3].replace(',', '.')), unit: b[4] || b[2] || 'dus' };
   const t = cat.replace(/maksimal\s+\d+\s*%/gi, '').replace(/(>=|≥)\s*\d+\s*%/g, ''), re = /(\d+(?:[.,]\d+)?)\s*%/g, ms = [...t.matchAll(re)];
   ms.forEach((m, i) => { const seg = t.slice(m.index, i + 1 < ms.length ? ms[i + 1].index : t.length), k = seg.match(/bulan|kuartal|quartal/i); out.pcts.push({ r: parseFloat(m[1].replace(',', '.')), per: k ? (/bulan/i.test(k[0]) ? 'bulan' : 'kuartal') : defPer }); });
@@ -1282,6 +1284,7 @@ function projReward(R, proj) {
   const rp = rwParse(cat, kuartal ? 'kuartal' : 'bulan'), est = [], tq = sum('T.Qrt');
   const vm = sum('V.MTD'), vq = sum('V.QRT'), aq = sum('A.QRT'), hasV = vm > 0 || vq > 0;
   const baseM = hasV ? (am > 0 ? vm / am * tm : 0) : tm, baseQ = hasV ? (aq > 0 ? vq / aq * tq : 0) : tq;
+  if (rp.outletRate) { const o = rp.outletRate, nm = o.nama.toLowerCase(), v = rows.reduce((q, r) => q + num(r['T.MTD']) * (String(r['Nama Pelanggan'] || '').toLowerCase().includes(nm) ? o.r1 : o.r2) / 100, 0); if (v > 0) est.push({ l: 'Estimasi reward bulan', v, sm: `${fmt(o.r1, o.r1 % 1 ? 2 : 0)}% outlet ${esc(o.nama)} + ${fmt(o.r2, o.r2 % 1 ? 2 : 0)}% outlet lain × target` }); }
   rp.pcts.forEach(x => { const base = x.per === 'bulan' ? baseM : baseQ; if (base > 0) est.push({ l: 'Estimasi reward ' + x.per, v: base * x.r / 100, sm: `${fmt(x.r, x.r % 1 ? 2 : 0)}% × ${jt(base)}` + (hasV ? ' (nilai = harga rata-rata/dus × target dus)' : '') }); });
   const tot = est.reduce((q, x) => q + x.v, 0);
   let extra = '';
