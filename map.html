@@ -641,6 +641,39 @@ function initWeekly() {
   w.querySelectorAll('.wk-g').forEach(g => { const show = () => { tip.textContent = g.dataset.tip; w.querySelectorAll('.wk-g').forEach(x => x.classList.toggle('sel', x === g)); }; g.addEventListener('click', show); g.addEventListener('focus', show); g.addEventListener('mouseenter', show); });
 }
 function niceStep(max) { const raw = max / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
+/* ── Diagnosa: spec gambar Tim & Salesman, Channel, POM ── */
+const sgj = v => (v >= 0 ? '+' : '−') + fmt(Math.abs(v) / 1e6, 1);
+function dtimSpecs() {
+  const low = [...D.sales].sort((a, b) => a.pace - b.pace), tm = {};
+  D.sales.forEach(s => { (tm[s.tim] = tm[s.tim] || { a: 0, t: 0, n: 0 }); tm[s.tim].a += s.akt; tm[s.tim].t += s.target; tm[s.tim].n++; });
+  const tt = Object.entries(tm).map(([k, v]) => ({ k, ...v, ach: v.t > 0 ? v.a / v.t : 0, p: v.t > 0 ? v.a / v.t / D.tg : 0 })).sort((a, b) => a.p - b.p);
+  const foot = `Time gone ${pct(D.tg, 0)} · Pace = Ach ÷ time gone (pace terendah di atas)`;
+  return [
+    { name: 'Diagnosa_Klasemen_Salesman', spec: { title: 'Klasemen Salesman · MTD', sub: `Depo Tanjung · s.d. ${asOfLabel()} · juta rupiah`, foot,
+      cols: [{ h: '#', w: 0.05, a: 'l' }, { h: 'Salesman', w: 0.27, a: 'l', b: 1 }, { h: 'Tim', w: 0.13, a: 'l' }, { h: 'Target', w: 0.12, a: 'r' }, { h: 'Aktual', w: 0.12, a: 'r', b: 1 }, { h: 'Ach', w: 0.1, a: 'r' }, { h: 'Pace', w: 0.1, a: 'r' }, { h: 'Gap', w: 0.11, a: 'r' }],
+      rows: low.map((s, i) => [String(i + 1), s.nama, s.tim, fmt(s.target / 1e6, 1), fmt(s.akt / 1e6, 1), pct(s.target > 0 ? s.akt / s.target : 0, 1), pct(s.pace, 0), sgj(s.akt - s.target)]) } },
+    { name: 'Diagnosa_Klasemen_Tim', spec: { title: 'Klasemen Tim · MTD', sub: `Depo Tanjung · s.d. ${asOfLabel()} · juta rupiah`, foot,
+      cols: [{ h: 'Tim', w: 0.24, a: 'l', b: 1 }, { h: 'Salesman', w: 0.12, a: 'r' }, { h: 'Target', w: 0.15, a: 'r' }, { h: 'Aktual', w: 0.15, a: 'r', b: 1 }, { h: 'Ach', w: 0.12, a: 'r' }, { h: 'Pace', w: 0.1, a: 'r' }, { h: 'Gap', w: 0.12, a: 'r' }],
+      rows: tt.map(t => [t.k, String(t.n), fmt(t.t / 1e6, 1), fmt(t.a / 1e6, 1), pct(t.ach, 1), pct(t.p, 0), sgj(t.a - t.t)]) } }];
+}
+function dchSpec() {
+  const C = D['d.weekly_channel'] || [], wk = ['W1', 'W2', 'W3', 'W4', 'W5'].filter(w => C.some(r => num(r['act_' + w]) > 0));
+  const TT = { WHOLESALER: 'Wholesaler', RETAIL: 'Retail' };
+  const nmC = r => { const p = String(r.channel).split(' / '), t = p[p.length - 1]; if (p.length > 1) return '   – ' + (t === 'SPRBIG' ? 'SPRBIG' : t.charAt(0) + t.slice(1).toLowerCase()); return TT[t] || t; };
+  const ww = 0.5 / Math.max(1, wk.length);
+  const rows = C.map(r => { const p = r.pct_bp_mtd; return [nmC(r), r.bp_bulan ? fmt(num(r.bp_bulan) / 1e6, 0) : '–', fmt(num(r.mtd) / 1e6, 1), p != null ? pct(p, 1) : '–'].concat(wk.map(w => { const a = num(r['act_' + w]), q = r['pct_bp_' + w]; return a > 0 ? fmt(a / 1e6, 1) + (q != null ? ' · ' + pct(q, 0) : '') : '–'; })); });
+  const ti = rows.findIndex(r => r[0] === 'ALL Channel'); if (ti > 0) rows.unshift(rows.splice(ti, 1)[0]);
+  return { sum: ti >= 0, title: 'Channel × Minggu · MTD', sub: `Depo Tanjung · s.d. ${asOfLabel()} · juta rupiah · minggu = aktual · % BP minggu`, foot: `Time gone ${pct(D.tg, 0)} · %BP MTD dibanding BP bulan · sub-channel hanya aktual`,
+    cols: [{ h: 'Channel', w: 0.2, a: 'l', b: 1 }, { h: 'BP bulan', w: 0.1, a: 'r' }, { h: 'MTD', w: 0.1, a: 'r', b: 1 }, { h: '%BP', w: 0.1, a: 'r' }].concat(wk.map(w => ({ h: w, w: ww, a: 'r' }))), rows, w: 1200 };
+}
+function dpomSpec() {
+  const pom = {}; (D['d.tpom'] || []).forEach(r => { const k = r.SKU || r.NickName; (pom[k] = pom[k] || { t: 0, a: 0 }); pom[k].t += num(r['T.POM']); pom[k].a += num(r['A.POM']); });
+  const sku = Object.entries(pom).filter(([, v]) => v.t > 0).map(([k, v]) => ({ k, ...v, r: v.a / v.t })).sort((a, b) => a.r - b.r);
+  const ta = sku.reduce((q, x) => q + x.a, 0), tt = sku.reduce((q, x) => q + x.t, 0);
+  return { sum: true, title: 'POM · Distribusi SKU Fokus', sub: `Depo Tanjung · s.d. ${asOfLabel()} · outlet POM aktual vs target (semua salesman)`, foot: `Time gone ${pct(D.tg, 0)} · urut Ach terendah di atas`,
+    cols: [{ h: 'SKU', w: 0.36, a: 'l', b: 1 }, { h: 'Target', w: 0.16, a: 'r' }, { h: 'Aktual', w: 0.16, a: 'r', b: 1 }, { h: 'Ach', w: 0.16, a: 'r' }, { h: 'Gap', w: 0.16, a: 'r' }],
+    rows: [['TOTAL SKU POM', fmt(tt), fmt(ta), pct(tt > 0 ? ta / tt : 0, 1), (ta - tt >= 0 ? '+' : '−') + fmt(Math.abs(ta - tt))]].concat(sku.map(x => [x.k, fmt(x.t), fmt(x.a), pct(x.r, 0), (x.a - x.t >= 0 ? '+' : '−') + fmt(Math.abs(x.a - x.t))])) };
+}
 let showAllCat = false;
 function pDiagnosa() {
   const low = [...D.sales].sort((a, b) => a.pace - b.pace);
@@ -657,10 +690,10 @@ function pDiagnosa() {
   const pom = {}; (D['d.tpom'] || []).forEach(r => { const k = r.SKU || r.NickName; (pom[k] = pom[k] || { t: 0, a: 0 }); pom[k].t += num(r['T.POM']); pom[k].a += num(r['A.POM']); });
   const sku = Object.entries(pom).filter(([, v]) => v.t > 0).map(([k, v]) => ({ k, ...v, r: v.a / v.t })).sort((a, b) => a.r - b.r);
   const T = [
-    { id: 'tim', label: 'Tim & Salesman', html: `<div class="grid g3">` + panel('Klasemen salesman (pace terendah di atas)', 'Bar = pace (Ach ÷ time gone); ketuk baris untuk detail di Tindakan', low.length ? rows + `<div style="margin-top:8px">${legend}</div>` : empty('d.performance kosong.')) + panel('Klasemen tim', 'Gabungan salesman per tim (kata terakhir jabatan)', tim || empty('Tidak ada data tim.')) + `</div>` },
+    { id: 'tim', label: 'Tim & Salesman', html: `<div class="chips">${imgBtn('dtim', 'Simpan gambar tim & salesman')}</div><div class="grid g3">` + panel('Klasemen salesman (pace terendah di atas)', 'Bar = pace (Ach ÷ time gone); ketuk baris untuk detail di Tindakan', low.length ? rows + `<div style="margin-top:8px">${legend}</div>` : empty('d.performance kosong.')) + panel('Klasemen tim', 'Gabungan salesman per tim (kata terakhir jabatan)', tim || empty('Tidak ada data tim.')) + `</div>` },
     { id: 'type', label: 'Principle-TYPE', html: `<div class="grid">` + panel('Principle-TYPE dengan gap terbesar', 'Gap terbesar vs target dan pace di bawah time gone · 5 teratas (d.typecat)', kat || empty(D['d.typecat'] ? 'Semua Principle-TYPE sudah mencapai pace.' : miss('d.typecat'))) + `</div>` },
     { id: 'channel', label: 'Channel', html: channelTab() },
-    { id: 'pom', label: 'POM', html: `<div class="grid">` + panel('Distribusi SKU fokus (POM)', 'Outlet POM aktual vs target, total semua salesman (d.tpom)', D['d.tpom'] ? (sku.length ? sku.map(s => `<div class="row n3"><div class="nm"><b>${esc(s.k)}</b><span>${fmt(s.a)} / ${fmt(s.t)} outlet</span></div>${bar(s.r)}<div class="num">${pill(s.r, pct(s.r))}</div></div>`).join('') : empty('Tidak ada target POM.')) : empty(miss('d.tpom'))) + `</div>` },
+    { id: 'pom', label: 'POM', html: `<div class="chips">${D['d.tpom'] ? imgBtn('dpom', 'Simpan gambar POM') : ''}</div><div class="grid">` + panel('Distribusi SKU fokus (POM)', 'Outlet POM aktual vs target, total semua salesman (d.tpom)', D['d.tpom'] ? (sku.length ? sku.map(s => `<div class="row n3"><div class="nm"><b>${esc(s.k)}</b><span>${fmt(s.a)} / ${fmt(s.t)} outlet</span></div>${bar(s.r)}<div class="num">${pill(s.r, pct(s.r))}</div></div>`).join('') : empty('Tidak ada target POM.')) : empty(miss('d.tpom'))) + `</div>` },
     { id: 'project', label: 'Project', html: projectTab() }
   ];
   return { tabs: T };
@@ -1236,7 +1269,7 @@ function channelTab() {
   const body = C.filter(r => showSubCh || !String(r.channel).includes(' / ')).map(r => { const sub = String(r.channel).includes(' / '), p = r.pct_bp_mtd, tot = r.channel === 'ALL Channel';
     return `<tr class="${tot ? 'tot' : ''}${sub ? ' subr' : ''}"><td>${sub ? esc(nmC(r)) : '<b>' + esc(nmC(r)) + '</b>'}</td><td class="r">${r.bp_bulan ? fmt(num(r.bp_bulan) / 1e6, 0) : '–'}</td><td class="r">${fmt(num(r.mtd) / 1e6, 1)}</td><td class="r">${p != null ? pill(p / D.tg, pct(p, 1)) : '–'}</td>${wk.map(w => cell(r, w)).join('')}</tr>`; }).join('');
   return panel('Channel × minggu', 'd.weekly_channel · juta rupiah · pill MTD = pace (÷ time gone) · pill minggu = % BP minggu (100% / 90%) · sub-channel hanya aktual (BP tidak tersedia)',
-    `<div class="scroll"><table class="ct"><tr><th>Channel</th><th class="r">BP bulan</th><th class="r">MTD</th><th class="r">%BP</th>${wk.map(w => `<th class="r">${w}</th>`).join('')}</tr>${body}</table></div>`
+    `<div class="chips">${imgBtn('dch', 'Simpan gambar channel')}</div><div class="scroll"><table class="ct"><tr><th>Channel</th><th class="r">BP bulan</th><th class="r">MTD</th><th class="r">%BP</th>${wk.map(w => `<th class="r">${w}</th>`).join('')}</tr>${body}</table></div>`
     + (nsub ? `<button type="button" class="more" data-more="sub" aria-expanded="${showSubCh}">${showSubCh ? 'Sembunyikan sub-channel' : 'Tampilkan sub-channel (' + nsub + ')'}</button>` : '')
     + `<div class="note" style="margin-top:8px">Outlet JKS dipetakan ke channel lewat master JKS. BP channel = target OLAP per BPC_Channel; BP minggu = BP bulan × bobot minggu (sheet BP_Mingguan, berdasarkan tren 3LM). Selisih kecil dengan tab Weekly lama masih dipantau.</div>`);
 }
@@ -1396,6 +1429,9 @@ function render() {
       else if (b.dataset.img === 'rpr') { await saveImages([{ name: 'Ringkasan_Per_Principle', spec: rprSpec() }]); }
       else if (b.dataset.img === 'rpd') { await saveImages([{ name: 'Ringkasan_Produktivitas', spec: rpdSpec() }]); }
       else if (b.dataset.img === 'jks') { await saveImages([{ name: 'JKS_Target_vs_Aktual', spec: jksSpec() }]); }
+      else if (b.dataset.img === 'dtim') { await saveImages(dtimSpecs()); }
+      else if (b.dataset.img === 'dch') { await saveImages([{ name: 'Diagnosa_Channel', spec: dchSpec() }]); }
+      else if (b.dataset.img === 'dpom') { await saveImages([{ name: 'Diagnosa_POM', spec: dpomSpec() }]); }
       else if (b.dataset.img === 'sh') { await saveImages([{ name: 'SalesHarian_' + shSal, spec: shSpec(shSal) }]); }
       else if (b.dataset.img === 'sal' || b.dataset.img === 'salall') { const L = D.sales.filter(x => b.dataset.img === 'salall' || x.nama === selSales); await saveImages(L.map(x => ({ name: 'Detail_' + x.nama, spec: salSpec(x) }))); }
       else if (b.dataset.img === 'par') { const P = D['d.30pareto'] || [], nms = selPareto === 'Semua' ? [...new Set(P.map(r => r.szname))].sort() : [selPareto]; await saveImages(nms.map(n => ({ name: 'Pareto30_' + n, spec: parSpec(P, n) }))); }
