@@ -825,7 +825,7 @@ function salesHarianTab() {
   return panel('Sales Harian · Tgt, BE, SO, DO', 'd.sales_harian · juta rupiah · ALL GROUP ex SEASONAL · BE = SO yang harus dicari per tanggal agar target tercapai',
     `<div class="chips" role="group" aria-label="Pilih salesman">${['Depo', ...names].map(n => `<button type="button" data-shs="${esc(n)}" aria-pressed="${n === shSal}" title="${esc(n)}">${esc(n === 'Depo' ? 'Depo' : shortNm(n))}</button>`).join('')}</div><div class="chips">${imgBtn('sh', 'Simpan gambar ' + (shSal === 'Depo' ? 'depo' : esc(shortNm(shSal))))}</div>` + cards
     + `<div class="scroll tall"><table class="tight"><tr><th>Tanggal</th><th class="r">Tgt</th><th class="r">BE</th><th class="r">SO</th><th class="r">Gap SO</th><th class="r">Ach SO</th><th class="r">DO</th></tr>${tot}${days.map(row).join('')}</table></div>`
-    + `<div class="note" style="margin-top:8px">BE dibaca menurut tanggal kirim: tanggal closing = angka DO aktual, tanggal sesudahnya = SO 2 hari kerja sebelumnya (aktual bila sudah masuk, selain itu SO yang harus dicari); total BE = proyeksi akhir bulan. SO tanggal D menjadi DO 2 hari kerja kemudian (hanya Minggu yang dilewati), jadi SO ${last ? 'setelah ' + last.getDate() + ' ' + BLN[last.getMonth()] : 'akhir bulan'} jatuh ke bulan depan. SO dalam perjalanan dianggap 100% menjadi DO. BE per outlet = yang lebih besar antara sisa gap target dan potensi outlet (basis 3 bulan atau MTD diproyeksi), dibagi rata ke sisa kunjungan JKS (siklus 1&amp;3 dan 2&amp;4); potensi di atas gap berarti BE mengikuti estimasi terbaik di atas target, sebaliknya BE diarahkan ke 100%. Total Tgt = target bulan penuh${sum.nogap > 0 ? '; ' + sum.nogap + ' outlet bergap tidak punya sisa kunjungan' : ''}.</div>`);
+    + `<div class="note" style="margin-top:8px">BE dibaca menurut tanggal kirim: tanggal closing = angka DO aktual, tanggal sesudahnya = SO 2 hari kerja sebelumnya (aktual bila sudah masuk, selain itu SO yang harus dicari); total BE = proyeksi akhir bulan. Hari kerja = Senin–Sabtu kecuali tanggal merah, jadi SO ${last ? 'setelah ' + last.getDate() + ' ' + BLN[last.getMonth()] : 'akhir bulan'} jatuh ke bulan depan. SO dalam perjalanan dianggap 100% menjadi DO. BE salesman diarahkan ke 110% target bila pace ≥ 100%, selain itu 100%, dibagi menurut gap outlet dan sisa kunjungan JKS (siklus 1&amp;3 dan 2&amp;4); outlet 30 Pareto tanpa sisa kunjungan dihitung lewat outroute. BE depo mengacu total BE per TYPE. Total Tgt = target bulan penuh${sum.nogap > 0 ? '; ' + sum.nogap + ' outlet bergap tidak punya sisa kunjungan' : ''}.</div>`);
 }
 /* ── Tren › JKS: target (total breakdown target outlet per hari JKS) dan Act/Gap per salesman per hari kunjungan (d.dap) ── */
 const JKS_WARNA = ['#e3f1e8', '#fdf0d9'];      // dua warna lembut bergantian (selang-seling) per salesman
@@ -1032,6 +1032,15 @@ function bbTab() {
 const sameSal = (r, s) => (r.szEmployeeId != null && s.id != null) ? String(r.szEmployeeId) === String(s.id) : String(r.szname || '').trim().toLowerCase() === String(s.nama || '').trim().toLowerCase();
 /* ── Detail salesman: kartu gambar (ringkasan sales, proses harian, LOB, POM, outlet prioritas) ── */
 const RAGC = { g: '#1b7a3d', y: '#9a5b00', r: '#b3261e' };
+/* rekap sales salesman per grup produk: GPPJ & GEN = GPPJ-A + GEN; GB & OTHERS = sisanya (GPPJ-B, GBS, MBR, HGJ, OTHERS). Dihitung dari baris LOB (baris gabungan d.salesmanlob memakai pembagian lain). */
+function salGrup(s) {
+  const R = (D['d.salesmanlob'] || []).filter(r => sameSal(r, s) && !['TOTAL', 'GPPJ & GEN', 'GBS & OTHERS'].includes(r.LOB));
+  if (!R.length) return [];
+  return [['GPPJ & GEN', r => ['GPPJ-A', 'GEN'].includes(r.LOB)], ['GB & OTHERS', r => !['GPPJ-A', 'GEN'].includes(r.LOB)]].map(([l, f]) => {
+    const g = R.filter(f), a = g.reduce((q, r) => q + num(r.Actual), 0), t = g.reduce((q, r) => q + num(r.Target), 0);
+    return { l, a, t, ach: t > 0 ? a / t : null, pace: t > 0 ? a / t / (D.tg || 1) : null, lob: g.map(r => String(r.LOB)) };
+  });
+}
 function salSpec(s) {
   const need = D.hk && D.hk.sisa > 0 ? (s.target - s.akt) / D.hk.sisa : null, rr = D.hk && D.hk.jalan > 0 ? s.akt / D.hk.jalan : null;
   const ps = (D['d.prosessalesman'] || []).find(r => sameSal(r, s)), rg = (D['d.rangkul'] || []).find(r => sameSal(r, s));
@@ -1042,7 +1051,8 @@ function salSpec(s) {
     { l: 'RUN-RATE DIBUTUHKAN', v: need != null ? jt(Math.max(need, 0)) + '/HK' : 'Selesai', s: rr != null ? `aktual ${jt(rr)}/HK` : '', c: need != null && rr != null ? col(rr / Math.max(need, 1)) : '#16222b', n: D.hk ? `${fmt(D.hk.sisa)} HK tersisa` : '' }];
   if (s.gsC != null) kpis.push({ l: 'GREEN STORE', v: fmt(s.gsN), s: `dari ${fmt(s.gsC)} outlet`, c: '#16222b', n: pct(s.gsP, 1) });
   if (rg && num(rg['T.Sales']) > 0) kpis.push({ l: 'RANGKUL (BARKUL)', v: jt(rg.Sales), s: `target ${jt(rg['T.Sales'])}`, c: col(num(rg['Ach Sales']) / (D.tg || 1)), n: `Ach ${pct(rg['Ach Sales'])}` });
-  const blocks = [{ kpis }];
+  const blocks = [{ kpis }], grp = salGrup(s);
+  if (grp.length) blocks.push({ kpis: grp.map(g => ({ l: 'SALES ' + g.l, v: jt(g.a), s: g.t > 0 ? `Target ${jt(g.t)} · Ach ${pct(g.ach, 1)}` : 'tanpa target', c: g.pace != null ? RAGC[rag(g.pace)] : '#16222b', n: g.pace != null ? `pace ${pct(g.pace)} · gap ${g.a - g.t >= 0 ? '+' : '−'}${jt(Math.abs(g.a - g.t))}` : '' })) });
   if (ps) {
     const rows = []; const add = (lbl, k, d = 1) => { const a = ps['A.' + k], t = ps['T.' + k]; if (a == null && !(t > 0)) return; rows.push([lbl, a != null ? fmt(a, d) : '–', t > 0 ? fmt(t, d) : '–', t > 0 && a != null ? pctC(num(a), num(t), 0) : '–']); };
     add('PC (produktif call)', 'PC'); add('AC (active call)', 'AC'); add('EC (effective call)', 'EC'); add('ET (effective time, jam)', 'ET'); add('Avg SKU per outlet', 'AvgSKU');
@@ -1180,6 +1190,7 @@ function detail(sales) {
      <div class="cols" style="margin-bottom:8px">
       <div class="panel kpi ${rag(s.pace)}"><div class="lbl">Sales MTD · Tim ${esc(s.tim)}</div><div class="val">${jt(s.akt)}</div><div class="sm">Target ${jt(s.target)} · Ach ${pct(s.ach, 1)} · pace ${pct(s.pace)}</div></div>
       <div class="panel kpi ${need != null && rr != null ? rag(rr / Math.max(need, 1)) : ''}"><div class="lbl">Run-rate dibutuhkan</div><div class="val">${need != null ? jt(Math.max(need, 0)) : 'Selesai'}</div><div class="sm">${rr != null ? `per HK · aktual ${jt(rr)}/HK` : ''}</div></div></div>
+     <div class="cols" style="margin-bottom:8px">${salGrup(s).map(g => `<div class="panel kpi ${g.pace != null ? rag(g.pace) : ''}"><div class="lbl" title="${esc(g.lob.join(', '))}">Sales ${esc(g.l)}</div><div class="val">${jt(g.a)}</div><div class="sm">${g.t > 0 ? `Target ${jt(g.t)} · Ach ${pct(g.ach, 1)} · pace ${pct(g.pace)}` : 'tanpa target'}</div></div>`).join('')}</div>
      ${(rg || rgDepo || s.gsC != null) ? `<div class="cols" style="margin-bottom:8px">${(rg || rgDepo) ? `<div class="panel" style="margin-bottom:8px"><b style="font-size:13px">Rangkul (BarKul)</b><div class="sm note">${rg ? `${esc(s.nama)}: ${jt(rg.Sales)}${num(rg['T.Sales']) > 0 ? ` / ${jt(rg['T.Sales'])} ${pill(num(rg['Ach Sales']) / (D.tg || 1), pct(rg['Ach Sales']))}` : ''}` : ''}${rgDepo ? `<br>Depo: ${jt(rgDepo.Sales)} / ${jt(rgDepo['T.Sales'])} ${pill(num(rgDepo['Ach Sales']) / (D.tg || 1), pct(rgDepo['Ach Sales']))}` : ''}</div></div>` : '<div></div>'}${s.gsC != null ? `<div class="panel"><b style="font-size:13px">Green Store</b><div class="sm note">${esc(s.nama)}: <b>${fmt(s.gsN)}</b> dari ${fmt(s.gsC)} outlet (${pct(s.gsP, 1)})${D.gsDepo ? `<br>Depo: <b>${fmt(D.gsDepo['Green Store'])}</b> dari ${fmt(D.gsDepo['Customer GS'])} outlet (${pct(D.gsDepo['GS %'], 1)})` : ''}</div></div>` : '<div></div>'}</div>` : ''}
      <div class="panel"><b style="font-size:13px">Proses harian (rata-rata mingguan)</b>${pc.length ? `${procHtml || ('' + `<div class="cols" style="margin-top:6px"><div class="kpi sm">PC<div class="val" style="font-size:18px">${fmt(avg('Avg PC per Day'), 1)}</div></div><div class="kpi sm">AC<div class="val" style="font-size:18px">${fmt(avg('Avg AC per Day'), 1)}</div></div><div class="kpi sm">EC<div class="val" style="font-size:18px">${fmt(avg('Avg EC per Day'), 1)}</div></div><div class="kpi sm">Minggu<div class="val" style="font-size:18px">${pc.length}</div></div></div><div class="note" style="margin-top:4px">Target per salesman belum ada di d.pcacec.</div>`)}` : empty(D['d.pcacec'] ? 'Tidak ada data proses untuk salesman ini di d.pcacec.' : miss('d.pcacec'))}</div>
     </div><div>
