@@ -1,5 +1,5 @@
 // Service Worker untuk Sales Performance Dashboard
-const CACHE_NAME = 'sales-dashboard-v4';
+const CACHE_NAME = 'sales-dashboard-v5';
 const urlsToCache = [
   './',
   './index.html',
