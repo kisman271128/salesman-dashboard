@@ -435,7 +435,7 @@ function derive() {
   D.lobs = dash.filter(r => !['TOTAL', 'ALL GROUP', 'ALL Non GROUP'].includes(r.LOB));
   D.sales = (D['d.performance'] || []).filter(s => !/coordinator/i.test(s['Tipe Salesman'] || '')).map(s => ({
     nama: s.szname, id: s.szEmployeeId, tim: teamOf(s['Tipe Salesman']), tipe: s['Tipe Salesman'], target: num(s.Target), akt: num(s.Actual),
-    ach: num(s.Ach), pace: num(s.Ach) / (D.tg || 1), gsC: s['Customer GS'], gsN: s['Green Store'], gsP: s['GS %']
+    ach: num(s.Ach), pace: num(s.Ach) / (D.tg || 1), gsC: s['Customer GS'], gsN: s['Green Store'], gsP: s['GS %'], gsT: s['Target GS'], gsL: s['GS Tiers']
   }));
   D.gsDepo = (D['d.performance'] || []).find(s => /coordinator/i.test(s['Tipe Salesman'] || '') && s['Customer GS'] != null) || null;
   const so = (D['d.soharian'] || []).filter(r => r && r.Tgl && r.Tgl !== 0 && (num(r.SO) > 0 || num(r.DO) > 0));
@@ -536,12 +536,42 @@ function rprSpec() {
 /* Produktivitas depo: target CA = 95% x aktual CR (outlet rute); indikator lain memakai target dari d.depoproses */
 const prodT = (pr, k) => k === 'CA' ? 0.95 * num(pr['A.CR']) : num(pr['T.' + k]);
 const prodAch = (pr, k) => { if (k === 'CA') { const t = prodT(pr, k); return t > 0 ? num(pr['A.CA']) / t : 0; } return num(pr['Ach_' + k]); };
+/* Green Store: actual dari Semantic_Greencall (bulanan), target = tier 4 insentif Green Store per tipe salesman (d.performance 'Target GS'); depo = jumlah salesman */
+function gsData() {
+  const rows = D.sales.filter(x => x.gsN != null).map(x => ({ n: x.nama, c: x.gsC != null ? num(x.gsC) : null, t: x.gsT != null ? num(x.gsT) : null, a: num(x.gsN), L: Array.isArray(x.gsL) ? x.gsL.map(num) : null }))
+    .sort((a, b) => (a.t > 0 ? a.a / a.t : 9) - (b.t > 0 ? b.a / b.t : 9));
+  if (!rows.length) return null;
+  const d = D.gsDepo || {}, sum = k => rows.reduce((q, r) => q + (r[k] || 0), 0);
+  const tot = { n: 'Total depo', c: d['Customer GS'] != null ? num(d['Customer GS']) : sum('c'), t: d['Target GS'] != null ? num(d['Target GS']) : sum('t'), a: d['Green Store'] != null ? num(d['Green Store']) : sum('a') };
+  return { rows, tot };
+}
+/* tier tertinggi yang sudah dicapai actual salesman (0 = belum tier 1) */
+const gsTier = r => r.L ? r.L.filter(v => r.a >= v).length : null;
+function gsStatus(r, rows) {
+  if (r.n === 'Total depo') { const L = rows.filter(x => x.L); return L.length ? `<span class="note">${L.filter(x => gsTier(x) >= 4).length} dari ${L.length} capai tier 4</span>` : '–'; }
+  const k = gsTier(r); if (k == null) return '–';
+  const nxt = k < r.L.length ? `<br><span class="note">+${fmt(r.L[k] - r.a)} ke tier ${k + 1}</span>` : '';
+  return `<span class="pill ${k >= 4 ? 'g' : k >= 1 ? 'y' : 'r'}">${k ? 'Tier ' + k : 'Belum tier'}</span>${nxt}`;
+}
+const gsGap = r => r.t > 0 ? (r.a - r.t >= 0 ? '+' : '−') + fmt(Math.abs(r.a - r.t)) : '–';
+function gsDialog() {
+  const G = gsData(); if (!G) return;
+  let d = document.getElementById('gsdlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'gsdlg'; d.setAttribute('aria-labelledby', 'gsdlgT'); document.body.appendChild(d); d.addEventListener('click', e => { if (e.target === d) d.close(); }); }
+  const tr = (r, cls) => `<tr class="${cls || ''}"><td><b>${esc(r.n)}</b>${r.c != null ? `<br><span class="note">${fmt(r.c)} outlet</span>` : ''}</td><td class="r">${r.t != null ? fmt(r.t) : '–'}</td><td class="r">${fmt(r.a)}</td><td class="r ${r.t > 0 ? (r.a >= r.t ? 'up' : 'dn') : ''}">${gsGap(r)}</td><td class="r">${r.t > 0 ? pill(r.a / r.t, pct(r.a / r.t)) : '–'}</td><td>${gsStatus(r, G.rows)}</td></tr>`;
+  d.style.cssText = 'width:min(640px,94vw);max-height:86vh;border:0;border-radius:14px;padding:14px;box-shadow:0 12px 40px rgba(0,0,0,.3)';
+  d.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2 id="gsdlgT" style="margin:0">Green Store per salesman</h2><button type="button" class="imgbtn" data-gsclose>Tutup</button></div>
+    <div class="note" style="margin:4px 0 8px">${esc(perLabel())} · target = tier 4 insentif Green Store · Status = tier yang sudah dicapai · urut capaian terendah</div>
+    <div class="scroll"><table><tr><th>Salesman</th><th class="r">Target</th><th class="r">Actual</th><th class="r">Gap</th><th class="r">Ach</th><th>Status</th></tr>${tr(G.tot, 'tot')}${G.rows.map(r => tr(r)).join('')}</table></div>`;
+  d.querySelector('[data-gsclose]').onclick = () => d.close();
+  d.showModal();
+}
 function rpdSpec() {
   const pr = (D['d.depoproses'] || [])[0] || {}, carry = new Set(pr.carry_over_fields || []);
   const items = [['CR (outlet rute)', 'CR', 0], ['CA (outlet aktif)', 'CA', 0], ['PC per hari', 'PC', 1], ['AC per hari', 'AC', 1], ['EC per hari', 'EC', 1], ['ET per hari', 'ET', 1], ['Avg SKU / Customer', 'AvgSKU', 1]].filter(([, k]) => !carry.has('A.' + k));
   return { title: 'Produktivitas Depo', sub: `Depo Tanjung · s.d. ${asOfLabel()} · Gap = aktual − target`, foot: `Target CA = 95% × aktual CR · Time gone ${pct(D.tg, 0)}`,
     cols: [{ h: 'Indikator', w: 0.36, a: 'l', b: 1 }, { h: 'Aktual', w: 0.16, a: 'r', b: 1 }, { h: 'Target', w: 0.16, a: 'r' }, { h: 'Ach', w: 0.16, a: 'r' }, { h: 'Gap', w: 0.16, a: 'r' }],
-    rows: items.map(([l, k, d]) => { const t = prodT(pr, k), a = num(pr['A.' + k]), g = a - t; return [l, fmt(a, d), fmt(t, d), pct(prodAch(pr, k)), (g >= 0 ? '+' : '−') + fmt(Math.abs(g), d)]; }) };
+    rows: items.map(([l, k, d]) => { const t = prodT(pr, k), a = num(pr['A.' + k]), g = a - t; return [l, fmt(a, d), fmt(t, d), pct(prodAch(pr, k)), (g >= 0 ? '+' : '−') + fmt(Math.abs(g), d)]; }).concat((() => { const G = gsData(); return G && G.tot.t > 0 ? [['Green Store (outlet)', fmt(G.tot.a), fmt(G.tot.t), pct(G.tot.a / G.tot.t), gsGap(G.tot)]] : []; })()) };
 }
 function pRingkasan() {
   const T = D.total, pr = (D['d.depoproses'] || [])[0];
@@ -592,7 +622,7 @@ function pRingkasan() {
     h += `<div class="gm">` + items.filter(it => !hidden.includes(it)).map(([l, k, d]) => {
       const ach = prodAch(pr, k);
       return `<div class="panel kpi ${rag(ach)}"><div class="lbl">Ach ${l}</div><div class="val">${pct(ach)}</div><div class="sm">${fmt(pr['A.' + k], d)} / target ${fmt(prodT(pr, k), d)}</div></div>`;
-    }).join('') + `</div>` + (hidden.length ? `<div class="note" style="margin-top:6px">Belum tersedia untuk ${perLabel()} (nilai masih periode lalu, disembunyikan): ${hidden.map(h => h[0]).join(', ')}.</div>` : '');
+    }).join('') + (() => { const G = gsData(); if (!G || !(G.tot.t > 0)) return ''; const a = G.tot.a / G.tot.t; return `<button type="button" class="panel kpi ${rag(a)}" data-gs style="text-align:left;font:inherit;color:inherit;cursor:pointer" aria-haspopup="dialog"><div class="lbl">Ach Green Store</div><div class="val">${pct(a)}</div><div class="sm">${fmt(G.tot.a)} / target ${fmt(G.tot.t)} · rincian ›</div></button>`; })() + `</div>` + (hidden.length ? `<div class="note" style="margin-top:6px">Belum tersedia untuk ${perLabel()} (nilai masih periode lalu, disembunyikan): ${hidden.map(h => h[0]).join(', ')}.</div>` : '');
   } else h += `<div class="panel">${empty(miss('d.depoproses'))}</div>`;
   h += `<div class="panel" style="margin-top:10px"><h2>Cara baca warna</h2><div style="margin-top:6px">${legend}</div><div class="note" style="margin-top:6px">Ach = aktual ÷ target bulan. Warna dan pill pace = Ach ÷ time gone (${pct(D.tg)}). Gap = aktual − target. vs L3M/LM/LY = aktual MTD dibanding rata-rata 3 bulan, bulan lalu, tahun lalu (kosong bila pembanding 0). Ambang 100% / 90% usulan.</div></div>`;
   TB.push({ id: 'proses', label: 'Produktivitas', html: h });
@@ -1451,6 +1481,7 @@ function render() {
       else { const R = D['d.projprog'] || [], nms = selProjSal === 'Semua' ?[...new Set(R.filter(r => r.Project === selProj).map(r => r.Salesman).filter(Boolean))].sort() : [selProjSal]; await saveImages(nms.map(n => ({ name: selProj + '_' + n, spec: projSpec(R, selProj, n) }))); }
     } finally { b.disabled = false; b.innerHTML = orig; }
   });
+  app.querySelectorAll('[data-gs]').forEach(b => b.onclick = gsDialog);
   app.querySelectorAll('[data-fil]').forEach(b => b.onclick = () => { selFilter = b.dataset.fil; render(); });
   app.querySelectorAll('[data-sel2]').forEach(b => b.onclick = () => { selSales = b.dataset.sel2; render(); });
   app.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { selSales = b.dataset.sel; location.hash = 'tindakan/salesman'; });
